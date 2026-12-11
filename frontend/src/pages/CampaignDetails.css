@@ -1,0 +1,273 @@
+.campaign-details-page {
+  display: flex;
+  flex-direction: column;
+  gap: 22px;
+}
+
+.back-button {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: fit-content;
+  border: none;
+  background: transparent;
+  color: #64748b;
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.back-button:hover {
+  color: #2563eb;
+}
+
+.campaign-detail-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 20px;
+}
+
+.detail-title-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+
+.detail-title-row h1 {
+  margin: 0;
+  color: #172033;
+  font-size: 24px;
+}
+
+.campaign-detail-header p {
+  color: #94a3b8;
+  font-size: 13px;
+  margin: 9px 0 0;
+}
+
+.campaign-detail-summary {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 17px;
+}
+
+.detail-summary-card {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 20px;
+  background: white;
+  border: 1px solid #edf0f5;
+  border-radius: 12px;
+  color: #3b82f6;
+}
+
+.detail-summary-card div {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.detail-summary-card span {
+  color: #94a3b8;
+  font-size: 11px;
+}
+
+.detail-summary-card strong {
+  color: #172033;
+  font-size: 14px;
+}
+
+.assigned-participants-card {
+  background: white;
+  border: 1px solid #edf0f5;
+  border-radius: 12px;
+  overflow: hidden;
+}
+
+.assigned-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 22px;
+  gap: 15px;
+}
+
+.assigned-header h3 {
+  margin: 0 0 6px;
+  color: #172033;
+  font-size: 15px;
+}
+
+.assigned-header p {
+  margin: 0;
+  color: #94a3b8;
+  font-size: 12px;
+}
+
+.assigned-count {
+  background: #eff6ff;
+  color: #2563eb;
+  padding: 7px 11px;
+  border-radius: 20px;
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.assigned-table-wrapper {
+  overflow-x: auto;
+}
+
+.assigned-table {
+  width: 100%;
+  border-collapse: collapse;
+  text-align: left;
+}
+
+.assigned-table th {
+  background: #f8fafc;
+  padding: 13px 22px;
+  font-size: 11px;
+  color: #94a3b8;
+}
+
+.assigned-table td {
+  padding: 15px 22px;
+  border-top: 1px solid #f1f5f9;
+  font-size: 12px;
+  color: #475569;
+}
+
+.assigned-table td strong {
+  color: #334155;
+}
+
+.assigned-person {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  color: #172033;
+  font-weight: 600;
+}
+
+.remove-participant-button {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  border: none;
+  background: transparent;
+  color: #dc2626;
+  font-size: 11px;
+  cursor: pointer;
+}
+
+.remove-participant-button:hover {
+  color: #991b1b;
+}
+
+.empty-assigned {
+  text-align: center;
+  padding: 35px !important;
+  color: #94a3b8 !important;
+}
+
+.assign-modal {
+  background: white;
+  width: 100%;
+  max-width: 540px;
+  border-radius: 14px;
+  padding: 25px;
+  box-shadow: 0 20px 60px rgba(0, 0, 0, 0.15);
+}
+
+.assign-search {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  border: 1px solid #e2e8f0;
+  border-radius: 8px;
+  padding: 11px 13px;
+  color: #94a3b8;
+  margin-bottom: 14px;
+}
+
+.assign-search input {
+  width: 100%;
+  border: none;
+  outline: none;
+  font-size: 12px;
+}
+
+.assign-selection-info {
+  display: flex;
+  justify-content: space-between;
+  color: #64748b;
+  font-size: 11px;
+  margin-bottom: 12px;
+}
+
+.assign-employee-list {
+  max-height: 300px;
+  overflow-y: auto;
+  border-top: 1px solid #f1f5f9;
+  border-bottom: 1px solid #f1f5f9;
+}
+
+.assign-employee-item {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 13px 5px;
+  border-bottom: 1px solid #f1f5f9;
+  cursor: pointer;
+}
+
+.assign-employee-item:last-child {
+  border-bottom: none;
+}
+
+.assign-employee-item input {
+  width: 15px;
+  height: 15px;
+  cursor: pointer;
+}
+
+.assign-employee-info {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.assign-employee-info strong {
+  color: #172033;
+  font-size: 12px;
+}
+
+.assign-employee-info span {
+  color: #94a3b8;
+  font-size: 10px;
+}
+
+.empty-assignment {
+  text-align: center;
+  padding: 35px;
+  color: #94a3b8;
+  font-size: 12px;
+}
+
+@media (max-width: 768px) {
+  .campaign-detail-header {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+
+  .campaign-detail-summary {
+    grid-template-columns: 1fr;
+  }
+
+  .assigned-header {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+}

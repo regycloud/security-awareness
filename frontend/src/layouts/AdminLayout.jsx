@@ -10,22 +10,47 @@ import {
   Search,
 } from 'lucide-react'
 
+import { NavLink } from 'react-router-dom'
+
 function AdminLayout({ admin, onLogout, children }) {
   const menuItems = [
-    { label: 'Overview', icon: LayoutDashboard, active: true },
-    { label: 'Campaigns', icon: Mail },
-    { label: 'Participants', icon: Users },
-    { label: 'Reports', icon: BarChart3 },
-    { label: 'Settings', icon: Settings },
+    {
+      label: 'Overview',
+      icon: LayoutDashboard,
+      path: '/',
+    },
+    {
+      label: 'Campaigns',
+      icon: Mail,
+      path: '/campaigns',
+    },
+    {
+      label: 'Participants',
+      icon: Users,
+      path: '/participants',
+    },
+    {
+      label: 'Reports',
+      icon: BarChart3,
+      path: '/reports',
+    },
+    {
+      label: 'Settings',
+      icon: Settings,
+      path: '/settings',
+    },
   ]
 
   return (
     <div className="admin-layout">
+
       <aside className="sidebar">
+
         <div className="sidebar-brand">
           <div className="brand-icon">
             <ShieldCheck size={24} />
           </div>
+
           <div>
             <h2>SecureTrack</h2>
             <span>Awareness Platform</span>
@@ -40,35 +65,45 @@ function AdminLayout({ admin, onLogout, children }) {
               const Icon = item.icon
 
               return (
-                <a
-                  href="#"
+                <NavLink
+                  to={item.path}
                   key={item.label}
-                  className={`sidebar-link ${item.active ? 'active' : ''}`}
-                  onClick={(e) => e.preventDefault()}
+                  end={item.path === '/'}
+                  className={({ isActive }) =>
+                    `sidebar-link ${isActive ? 'active' : ''}`
+                  }
                 >
                   <Icon size={19} />
                   <span>{item.label}</span>
-                </a>
+                </NavLink>
               )
             })}
           </nav>
         </div>
 
         <div className="sidebar-bottom">
+
           <div className="sidebar-status">
             <div className="status-indicator" />
             <span>System Operational</span>
           </div>
 
-          <button className="logout-button" onClick={onLogout}>
+          <button
+            className="logout-button"
+            onClick={onLogout}
+          >
             <LogOut size={18} />
             <span>Sign Out</span>
           </button>
+
         </div>
+
       </aside>
 
       <main className="main-content">
+
         <header className="topbar">
+
           <div className="search-box">
             <Search size={18} />
             <input placeholder="Search anything..." />
@@ -76,25 +111,35 @@ function AdminLayout({ admin, onLogout, children }) {
           </div>
 
           <div className="topbar-right">
+
             <button className="notification-button">
               <Bell size={20} />
               <span />
             </button>
 
             <div className="admin-profile">
+
               <div className="avatar">
                 {admin?.username?.charAt(0).toUpperCase() || 'A'}
               </div>
+
               <div>
                 <strong>{admin?.username || 'Admin'}</strong>
                 <span>Administrator</span>
               </div>
+
             </div>
+
           </div>
+
         </header>
 
-        <div className="page-content">{children}</div>
+        <div className="page-content">
+          {children}
+        </div>
+
       </main>
+
     </div>
   )
 }
