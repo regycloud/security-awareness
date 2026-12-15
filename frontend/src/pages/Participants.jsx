@@ -10,8 +10,13 @@ import {
 } from 'lucide-react'
 
 import AdminLayout from '../layouts/AdminLayout'
-import './Participants.css'
+import {
+  createParticipant,
+  updateParticipant,
+  deleteParticipant,
+} from '../services/participants'
 
+import './Participants.css'
 
 export default function Participants({
   admin,
@@ -23,6 +28,8 @@ export default function Participants({
   const [showModal, setShowModal] = useState(false)
   const [editingId, setEditingId] = useState(null)
   const [activeMenu, setActiveMenu] = useState(null)
+  const [isSaving, setIsSaving] = useState(false)
+  const [deletingId, setDeletingId] = useState(null)
 
   const [form, setForm] = useState({
     employee_id: '',
@@ -34,9 +41,9 @@ export default function Participants({
     const keyword = search.toLowerCase()
 
     return (
-      person.employee_id.toLowerCase().includes(keyword) ||
-      person.employee_name.toLowerCase().includes(keyword) ||
-      person.department.toLowerCase().includes(keyword)
+      (person.employee_id || '').toLowerCase().includes(keyword) ||
+      (person.employee_name || '').toLowerCase().includes(keyword) ||
+      (person.department || '').toLowerCase().includes(keyword)
     )
   })
 
@@ -58,7 +65,7 @@ export default function Participants({
     setForm({
       employee_id: person.employee_id,
       employee_name: person.employee_name,
-      department: person.department,
+      department: person.department || '',
     })
 
     setActiveMenu(null)
@@ -66,6 +73,8 @@ export default function Participants({
   }
 
   const closeModal = () => {
+    if (isSaving) return
+
     setShowModal(false)
     setEditingId(null)
 
@@ -76,12 +85,17 @@ export default function Participants({
     })
   }
 
-  const handleSubmit = (e) => {
+  // Add / Update participant
+  const handleSubmit = async (e) => {
     e.preventDefault()
 
-    const employeeId = form.employee_id.trim()
+    if (isSaving) return
 
-    if (!employeeId || !form.employee_name.trim()) {
+    const employeeId = form.employee_id.trim()
+    const employeeName = form.employee_name.trim()
+    const department = form.department.trim()
+
+    if (!employeeId || !employeeName) {
       alert('Please complete the required fields.')
       return
     }
@@ -89,7 +103,7 @@ export default function Participants({
     const duplicate = participants.some(
       (person) =>
         person.employee_id.toLowerCase() === employeeId.toLowerCase() &&
-        person.id !== editingId
+        String(person.id) !== String(editingId)
     )
 
     if (duplicate) {
@@ -102,47 +116,96 @@ export default function Participants({
       return
     }
 
-    if (editingId) {
-      setParticipants((prev) =>
-        prev.map((person) =>
-          person.id === editingId
-            ? {
-                ...person,
-                ...form,
-                employee_id: employeeId,
-                employee_name: form.employee_name.trim(),
-                department: form.department.trim(),
-              }
-            : person
-        )
-      )
-    } else {
-      const newParticipant = {
-        id: Date.now(),
-        ...form,
-        employee_id: employeeId,
-        employee_name: form.employee_name.trim(),
-        department: form.department.trim(),
-      }
-
-      setParticipants((prev) => [...prev, newParticipant])
+    const participantData = {
+      employee_id: employeeId,
+      employee_name: employeeName,
+      department,
     }
 
-    closeModal()
+    try {
+      setIsSaving(true)
+
+      if (editingId) {
+        // Update participant in MySQL
+        await updateParticipant(editingId, participantData)
+
+        // Update frontend state after successful API response
+        setParticipants((prev) =>
+          prev.map((person) =>
+            String(person.id) === String(editingId)
+              ? {
+                  ...person,
+                  ...participantData,
+                }
+              : person
+          )
+        )
+
+        alert('Employee updated successfully.')
+      } else {
+        // Insert participant into MySQL
+        const newParticipant = await createParticipant(participantData)
+
+        // Add returned database record to frontend state
+        setParticipants((prev) => [...prev, newParticipant])
+
+        alert('Employee added successfully.')
+      }
+
+      setShowModal(false)
+      setEditingId(null)
+
+      setForm({
+        employee_id: '',
+        employee_name: '',
+        department: '',
+      })
+    } catch (error) {
+      console.error('Failed to save participant:', error)
+
+      const message =
+        error.response?.data?.message ||
+        'Failed to save employee. Please try again.'
+
+      alert(message)
+    } finally {
+      setIsSaving(false)
+    }
   }
 
-  const handleDelete = (id) => {
+  // Delete participant
+  const handleDelete = async (id) => {
     const confirmed = window.confirm(
-      'Are you sure you want to delete this employee?'
+      'Are you sure you want to delete this employee? Their campaign assignments and tracking events will also be deleted.'
     )
 
     if (!confirmed) return
 
-    setParticipants((prev) =>
-      prev.filter((person) => person.id !== id)
-    )
+    try {
+      setDeletingId(id)
 
-    setActiveMenu(null)
+      // Delete participant from MySQL
+      await deleteParticipant(id)
+
+      // Update frontend state after successful API response
+      setParticipants((prev) =>
+        prev.filter((person) => String(person.id) !== String(id))
+      )
+
+      setActiveMenu(null)
+
+      alert('Employee deleted successfully.')
+    } catch (error) {
+      console.error('Failed to delete participant:', error)
+
+      const message =
+        error.response?.data?.message ||
+        'Failed to delete employee. Please try again.'
+
+      alert(message)
+    } finally {
+      setDeletingId(null)
+    }
   }
 
   return (
@@ -267,6 +330,7 @@ export default function Participants({
                         <button
                           className="icon-button"
                           title="More options"
+                          disabled={deletingId !== null}
                           onClick={() =>
                             setActiveMenu(
                               activeMenu === person.id
@@ -290,6 +354,7 @@ export default function Participants({
 
                             <button
                               className="delete-action"
+                              disabled={deletingId === person.id}
                               onClick={() => handleDelete(person.id)}
                             >
                               <Trash2 size={15} />
@@ -340,6 +405,7 @@ export default function Participants({
                   className="icon-button"
                   type="button"
                   onClick={closeModal}
+                  disabled={isSaving}
                 >
                   <X size={20} />
                 </button>
@@ -361,6 +427,7 @@ export default function Participants({
                       })
                     }
                     required
+                    disabled={isSaving}
                   />
                 </label>
 
@@ -378,6 +445,7 @@ export default function Participants({
                       })
                     }
                     required
+                    disabled={isSaving}
                   />
                 </label>
 
@@ -394,6 +462,7 @@ export default function Participants({
                         department: e.target.value,
                       })
                     }
+                    disabled={isSaving}
                   />
                 </label>
 
@@ -403,6 +472,7 @@ export default function Participants({
                     type="button"
                     className="secondary-button"
                     onClick={closeModal}
+                    disabled={isSaving}
                   >
                     Cancel
                   </button>
@@ -410,8 +480,13 @@ export default function Participants({
                   <button
                     type="submit"
                     className="primary-button"
+                    disabled={isSaving}
                   >
-                    {editingId ? 'Save Changes' : 'Add Employee'}
+                    {isSaving
+                      ? 'Saving...'
+                      : editingId
+                        ? 'Save Changes'
+                        : 'Add Employee'}
                   </button>
 
                 </div>

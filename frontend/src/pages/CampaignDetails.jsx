@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useState, useEffect } from 'react'
 import { useParams, useNavigate } from 'react-router-dom'
 import {
   ArrowLeft,
@@ -12,6 +12,12 @@ import {
 } from 'lucide-react'
 
 import AdminLayout from '../layouts/AdminLayout'
+import {
+  getCampaignParticipants,
+  assignCampaignParticipants,
+  removeCampaignParticipant,
+} from '../services/campaignParticipants'
+
 import './CampaignDetails.css'
 
 export default function CampaignDetails({
@@ -28,15 +34,181 @@ export default function CampaignDetails({
   const [showAssignModal, setShowAssignModal] = useState(false)
   const [selectedIds, setSelectedIds] = useState([])
 
+  const [assignedEmployees, setAssignedEmployees] = useState([])
+  const [isLoading, setIsLoading] = useState(true)
+  const [isSaving, setIsSaving] = useState(false)
+  const [deletingId, setDeletingId] = useState(null)
+
   const campaign = campaigns.find(
-    (item) => item.id === Number(id)
+    (item) => Number(item.id) === Number(id)
   )
 
+  // Load assigned participants from MySQL
+  const loadAssignedParticipants = async () => {
+    if (!campaign) return
+
+    try {
+      setIsLoading(true)
+
+      const data = await getCampaignParticipants(campaign.id)
+
+      setAssignedEmployees(data || [])
+
+    } catch (error) {
+      console.error('Failed to load campaign participants:', error)
+
+      alert(
+        error.response?.data?.message ||
+        'Failed to load assigned participants.'
+      )
+
+    } finally {
+      setIsLoading(false)
+    }
+  }
+
+  useEffect(() => {
+    if (campaign) {
+      loadAssignedParticipants()
+    }
+  }, [campaign?.id])
+
+  // Normalize assigned participant IDs
+  const assignedIds = assignedEmployees.map(
+    (person) => Number(person.participant_id)
+  )
+
+  // Available employees
+  const availableEmployees = participants.filter((person) => {
+    const keyword = search.toLowerCase()
+
+    const employeeName = (person.employee_name || '').toLowerCase()
+    const employeeId = (person.employee_id || '').toLowerCase()
+    const department = (person.department || '').toLowerCase()
+
+    const matchesSearch =
+      employeeName.includes(keyword) ||
+      employeeId.includes(keyword) ||
+      department.includes(keyword)
+
+    return (
+      !assignedIds.includes(Number(person.id)) &&
+      matchesSearch
+    )
+  })
+
+  // Update campaign participant count in React state
+  const updateCampaignCount = (count) => {
+    setCampaigns((prev) =>
+      prev.map((item) =>
+        Number(item.id) === Number(campaign.id)
+          ? {
+              ...item,
+              participants: count,
+            }
+          : item
+      )
+    )
+  }
+
+  // Toggle employee selection
+  const toggleEmployee = (employeeId) => {
+    const normalizedId = Number(employeeId)
+
+    setSelectedIds((prev) =>
+      prev.includes(normalizedId)
+        ? prev.filter((id) => id !== normalizedId)
+        : [...prev, normalizedId]
+    )
+  }
+
+  // Assign participants
+  const handleAssign = async () => {
+    if (selectedIds.length === 0) return
+
+    const remainingSlots = 50 - assignedIds.length
+
+    if (selectedIds.length > remainingSlots) {
+      alert(`Only ${remainingSlots} participant slots remaining.`)
+      return
+    }
+
+    try {
+      setIsSaving(true)
+
+      await assignCampaignParticipants(
+        campaign.id,
+        selectedIds
+      )
+
+      // Reload assignments from MySQL
+      const data = await getCampaignParticipants(campaign.id)
+
+      setAssignedEmployees(data || [])
+      updateCampaignCount(data.length)
+
+      setSelectedIds([])
+      setSearch('')
+      setShowAssignModal(false)
+
+      alert('Participants assigned successfully.')
+
+    } catch (error) {
+      console.error('Failed to assign participants:', error)
+
+      alert(
+        error.response?.data?.message ||
+        'Failed to assign participants.'
+      )
+
+    } finally {
+      setIsSaving(false)
+    }
+  }
+
+  // Remove participant
+  const handleRemove = async (employeeId) => {
+    const confirmed = window.confirm(
+      'Remove this employee from the campaign?\n\n' +
+      'Their campaign tracking events will also be deleted.'
+    )
+
+    if (!confirmed) return
+
+    try {
+      setDeletingId(Number(employeeId))
+
+      await removeCampaignParticipant(
+        campaign.id,
+        employeeId
+      )
+
+      // Reload assignments from MySQL
+      const data = await getCampaignParticipants(campaign.id)
+
+      setAssignedEmployees(data || [])
+      updateCampaignCount(data.length)
+
+    } catch (error) {
+      console.error('Failed to remove participant:', error)
+
+      alert(
+        error.response?.data?.message ||
+        'Failed to remove participant.'
+      )
+
+    } finally {
+      setDeletingId(null)
+    }
+  }
+
+  // Campaign not found
   if (!campaign) {
     return (
       <AdminLayout admin={admin} onLogout={onLogout}>
         <div className="campaign-details-page">
           <h2>Campaign not found</h2>
+
           <button
             className="secondary-button"
             onClick={() => navigate('/campaigns')}
@@ -45,86 +217,6 @@ export default function CampaignDetails({
           </button>
         </div>
       </AdminLayout>
-    )
-  }
-
-  const assignedIds = campaign.assignedParticipants || []
-
-  const assignedEmployees = participants.filter((person) =>
-    assignedIds.includes(person.id)
-  )
-
-  const availableEmployees = participants.filter((person) => {
-    const keyword = search.toLowerCase()
-
-    const matchesSearch =
-      person.employee_name.toLowerCase().includes(keyword) ||
-      person.employee_id.toLowerCase().includes(keyword) ||
-      person.department.toLowerCase().includes(keyword)
-
-    return (
-      !assignedIds.includes(person.id) &&
-      matchesSearch
-    )
-  })
-
-  const toggleEmployee = (employeeId) => {
-    setSelectedIds((prev) =>
-      prev.includes(employeeId)
-        ? prev.filter((id) => id !== employeeId)
-        : [...prev, employeeId]
-    )
-  }
-
-  const handleAssign = () => {
-    const remainingSlots = 50 - assignedIds.length
-
-    if (selectedIds.length > remainingSlots) {
-      alert(`Only ${remainingSlots} participant slots remaining.`)
-      return
-    }
-
-    setCampaigns((prev) =>
-      prev.map((item) =>
-        item.id === campaign.id
-          ? {
-              ...item,
-              assignedParticipants: [
-                ...assignedIds,
-                ...selectedIds,
-              ],
-              participants: assignedIds.length + selectedIds.length,
-            }
-          : item
-      )
-    )
-
-    setSelectedIds([])
-    setSearch('')
-    setShowAssignModal(false)
-  }
-
-  const handleRemove = (employeeId) => {
-    const confirmed = window.confirm(
-      'Remove this employee from the campaign?'
-    )
-
-    if (!confirmed) return
-
-    const updatedIds = assignedIds.filter(
-      (id) => id !== employeeId
-    )
-
-    setCampaigns((prev) =>
-      prev.map((item) =>
-        item.id === campaign.id
-          ? {
-              ...item,
-              assignedParticipants: updatedIds,
-              participants: updatedIds.length,
-            }
-          : item
-      )
     )
   }
 
@@ -155,7 +247,9 @@ export default function CampaignDetails({
               </span>
             </div>
 
-            <p>{campaign.description || 'No description provided.'}</p>
+            <p>
+              {campaign.description || 'No description provided.'}
+            </p>
           </div>
 
           <button
@@ -231,45 +325,68 @@ export default function CampaignDetails({
               </thead>
 
               <tbody>
-                {assignedEmployees.map((person) => (
-                  <tr key={person.id}>
 
-                    <td>
-                      <strong>{person.employee_id}</strong>
-                    </td>
-
-                    <td>
-                      <div className="assigned-person">
-                        <div className="participant-avatar">
-                          {person.employee_name.charAt(0).toUpperCase()}
-                        </div>
-
-                        {person.employee_name}
-                      </div>
-                    </td>
-
-                    <td>{person.department || '-'}</td>
-
-                    <td>
-                      <button
-                        className="remove-participant-button"
-                        title="Remove participant"
-                        onClick={() => handleRemove(person.id)}
-                      >
-                        <Trash2 size={16} />
-                        Remove
-                      </button>
-                    </td>
-
-                  </tr>
-                ))}
-
-                {assignedEmployees.length === 0 && (
+                {isLoading ? (
                   <tr>
                     <td colSpan="4" className="empty-assigned">
-                      No participants assigned yet.
+                      Loading participants...
                     </td>
                   </tr>
+                ) : (
+                  <>
+                    {assignedEmployees.map((person) => (
+                      <tr key={person.assignment_id}>
+
+                        <td>
+                          <strong>{person.employee_id}</strong>
+                        </td>
+
+                        <td>
+                          <div className="assigned-person">
+                            <div className="participant-avatar">
+                              {(person.employee_name || '?')
+                                .charAt(0)
+                                .toUpperCase()}
+                            </div>
+
+                            {person.employee_name}
+                          </div>
+                        </td>
+
+                        <td>
+                          {person.department || '-'}
+                        </td>
+
+                        <td>
+                          <button
+                            className="remove-participant-button"
+                            title="Remove participant"
+                            onClick={() =>
+                              handleRemove(person.participant_id)
+                            }
+                            disabled={
+                              deletingId === Number(person.participant_id)
+                            }
+                          >
+                            <Trash2 size={16} />
+
+                            {deletingId === Number(person.participant_id)
+                              ? 'Removing...'
+                              : 'Remove'}
+                          </button>
+                        </td>
+
+                      </tr>
+                    ))}
+
+                    {assignedEmployees.length === 0 && (
+                      <tr>
+                        <td colSpan="4" className="empty-assigned">
+                          No participants assigned yet.
+                        </td>
+                      </tr>
+                    )}
+                  </>
                 )}
 
               </tbody>
@@ -298,6 +415,7 @@ export default function CampaignDetails({
                     setSelectedIds([])
                     setSearch('')
                   }}
+                  disabled={isSaving}
                 >
                   <X size={20} />
                 </button>
@@ -332,16 +450,19 @@ export default function CampaignDetails({
                   >
                     <input
                       type="checkbox"
-                      checked={selectedIds.includes(person.id)}
+                      checked={selectedIds.includes(Number(person.id))}
                       onChange={() => toggleEmployee(person.id)}
                     />
 
                     <div className="participant-avatar">
-                      {person.employee_name.charAt(0).toUpperCase()}
+                      {(person.employee_name || '?')
+                        .charAt(0)
+                        .toUpperCase()}
                     </div>
 
                     <div className="assign-employee-info">
                       <strong>{person.employee_name}</strong>
+
                       <span>
                         {person.employee_id} · {person.department}
                       </span>
@@ -367,6 +488,7 @@ export default function CampaignDetails({
                     setSelectedIds([])
                     setSearch('')
                   }}
+                  disabled={isSaving}
                 >
                   Cancel
                 </button>
@@ -374,10 +496,13 @@ export default function CampaignDetails({
                 <button
                   className="primary-button"
                   onClick={handleAssign}
-                  disabled={selectedIds.length === 0}
+                  disabled={
+                    selectedIds.length === 0 || isSaving
+                  }
                 >
                   <Plus size={17} />
-                  Assign Selected
+
+                  {isSaving ? 'Assigning...' : 'Assign Selected'}
                 </button>
 
               </div>

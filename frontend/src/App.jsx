@@ -12,76 +12,13 @@ import Dashboard from './pages/Dashboard'
 import Campaigns from './pages/Campaigns'
 import Participants from './pages/Participants'
 import CampaignDetails from './pages/CampaignDetails'
+import Reports from './pages/Reports'
 
 import { getCurrentUser, logout } from './services/auth'
+import { getCampaigns } from './services/campaigns'
+import { getParticipants } from './services/participants'
 
-// Shared mock data
-const initialCampaigns = [
-  {
-    id: 1,
-    name: 'Year-End Security Awareness',
-    description: 'Year-end security awareness simulation.',
-    start_date: '2026-12-19',
-    end_date: '2027-01-04',
-    participants: 50,
-    status: 'Active',
-    assignedParticipants: [],
-  },
-  {
-    id: 2,
-    name: 'Password Security Test',
-    description: 'Password security awareness campaign.',
-    start_date: '2026-11-01',
-    end_date: '2026-11-15',
-    participants: 35,
-    status: 'Completed',
-    assignedParticipants: [],
-  },
-  {
-    id: 3,
-    name: 'Suspicious Attachment Test',
-    description: 'Email attachment awareness campaign.',
-    start_date: '2026-10-01',
-    end_date: '2026-10-10',
-    participants: 40,
-    status: 'Completed',
-    assignedParticipants: [],
-  },
-]
-
-const initialParticipants = [
-  {
-    id: 1,
-    employee_id: 'PGAS001',
-    employee_name: 'John Doe',
-    department: 'Network Operations',
-  },
-  {
-    id: 2,
-    employee_id: 'PGAS002',
-    employee_name: 'Jane Smith',
-    department: 'Finance',
-  },
-  {
-    id: 3,
-    employee_id: 'PGAS003',
-    employee_name: 'Michael Tan',
-    department: 'IT Infrastructure',
-  },
-  {
-    id: 4,
-    employee_id: 'PGAS004',
-    employee_name: 'Sarah Wilson',
-    department: 'Human Resources',
-  },
-  {
-    id: 5,
-    employee_id: 'PGAS005',
-    employee_name: 'David Lee',
-    department: 'Network Operations',
-  },
-]
-
+// Protected route
 function ProtectedRoute({ admin, children }) {
   if (!admin) {
     return <Navigate to="/login" replace />
@@ -90,32 +27,20 @@ function ProtectedRoute({ admin, children }) {
   return children
 }
 
+// Main application content
 function AppContent() {
   const [admin, setAdmin] = useState(null)
   const [loading, setLoading] = useState(true)
 
-  // Shared application data
- // Shared application data with localStorage persistence
-const [campaigns, setCampaigns] = useState(() => {
-  try {
-    const saved = localStorage.getItem('securetrack_campaigns')
-    return saved ? JSON.parse(saved) : initialCampaigns
-  } catch {
-    return initialCampaigns
-  }
-})
+  const [campaigns, setCampaigns] = useState([])
+  const [campaignsLoading, setCampaignsLoading] = useState(true)
 
-const [participants, setParticipants] = useState(() => {
-  try {
-    const saved = localStorage.getItem('securetrack_participants')
-    return saved ? JSON.parse(saved) : initialParticipants
-  } catch {
-    return initialParticipants
-  }
-})
+  const [participants, setParticipants] = useState([])
+  const [participantsLoading, setParticipantsLoading] = useState(true)
 
   const navigate = useNavigate()
 
+  // Load admin session
   useEffect(() => {
     const checkSession = async () => {
       try {
@@ -134,38 +59,80 @@ const [participants, setParticipants] = useState(() => {
     checkSession()
   }, [])
 
-  // Save campaigns whenever data changes
-useEffect(() => {
-  localStorage.setItem(
-    'securetrack_campaigns',
-    JSON.stringify(campaigns)
-  )
-}, [campaigns])
+  // Load campaigns from MySQL
+  useEffect(() => {
+    if (!admin) {
+      setCampaignsLoading(false)
+      return
+    }
 
-// Save participants whenever data changes
-useEffect(() => {
-  localStorage.setItem(
-    'securetrack_participants',
-    JSON.stringify(participants)
-  )
-}, [participants])
+    const loadCampaigns = async () => {
+      try {
+        setCampaignsLoading(true)
 
+        const data = await getCampaigns()
+
+        setCampaigns(data)
+      } catch (error) {
+        console.error('Failed to load campaigns:', error)
+        alert('Failed to load campaigns from database.')
+      } finally {
+        setCampaignsLoading(false)
+      }
+    }
+
+    loadCampaigns()
+  }, [admin])
+
+  // Load participants from MySQL
+  useEffect(() => {
+    if (!admin) {
+      setParticipantsLoading(false)
+      return
+    }
+
+    const loadParticipants = async () => {
+      try {
+        setParticipantsLoading(true)
+
+        const data = await getParticipants()
+
+        setParticipants(data)
+      } catch (error) {
+        console.error('Failed to load participants:', error)
+        alert('Failed to load participants from database.')
+      } finally {
+        setParticipantsLoading(false)
+      }
+    }
+
+    loadParticipants()
+  }, [admin])
+
+  // Handle login
   const handleLogin = (adminData) => {
     setAdmin(adminData)
     navigate('/')
   }
 
+  // Handle logout
   const handleLogout = async () => {
     try {
       await logout()
     } finally {
       setAdmin(null)
+      setCampaigns([])
+      setParticipants([])
       navigate('/login')
     }
   }
 
   if (loading) {
     return <div>Loading...</div>
+  }
+
+  if (admin && (campaignsLoading || participantsLoading)) {
+    return <div>Loading application data...</div>
   }
 
   return (
@@ -208,6 +175,21 @@ useEffect(() => {
       />
 
       <Route
+        path="/campaigns/:id"
+        element={
+          <ProtectedRoute admin={admin}>
+            <CampaignDetails
+              admin={admin}
+              onLogout={handleLogout}
+              campaigns={campaigns}
+              setCampaigns={setCampaigns}
+              participants={participants}
+            />
+          </ProtectedRoute>
+        }
+      />
+
+      <Route
         path="/participants"
         element={
           <ProtectedRoute admin={admin}>
@@ -222,28 +204,28 @@ useEffect(() => {
       />
 
       <Route
-        path="*"
-        element={<Navigate to="/" replace />}
+        path="/reports"
+        element={
+          <ProtectedRoute admin={admin}>
+            <Reports
+              admin={admin}
+              onLogout={handleLogout}
+              campaigns={campaigns}
+              participants={participants}
+            />
+          </ProtectedRoute>
+        }
       />
 
       <Route
-  path="/campaigns/:id"
-  element={
-    <ProtectedRoute admin={admin}>
-      <CampaignDetails
-        admin={admin}
-        onLogout={handleLogout}
-        campaigns={campaigns}
-        setCampaigns={setCampaigns}
-        participants={participants}
+        path="*"
+        element={<Navigate to="/" replace />}
       />
-    </ProtectedRoute>
-  }
-/>
     </Routes>
   )
 }
 
+// App entry point
 function App() {
   return (
     <BrowserRouter>

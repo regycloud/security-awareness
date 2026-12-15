@@ -14,9 +14,13 @@ import {
 import { useNavigate } from 'react-router-dom'
 
 import AdminLayout from '../layouts/AdminLayout'
+import {
+  createCampaign,
+  updateCampaign,
+  deleteCampaign,
+} from '../services/campaigns'
+
 import './Campaigns.css'
-
-
 
 export default function Campaigns({
   admin,
@@ -24,12 +28,13 @@ export default function Campaigns({
   campaigns,
   setCampaigns,
 }) {
-    const navigate = useNavigate()
+  const navigate = useNavigate()
+
   const [search, setSearch] = useState('')
   const [showModal, setShowModal] = useState(false)
   const [editingId, setEditingId] = useState(null)
   const [activeMenu, setActiveMenu] = useState(null)
-  const [selectedCampaign, setSelectedCampaign] = useState(null)
+  const [isSaving, setIsSaving] = useState(false)
 
   const [form, setForm] = useState({
     name: '',
@@ -41,6 +46,12 @@ export default function Campaigns({
   const filteredCampaigns = campaigns.filter((campaign) =>
     campaign.name.toLowerCase().includes(search.toLowerCase())
   )
+
+  // Open campaign details
+  const handleView = (campaign) => {
+    setActiveMenu(null)
+    navigate(`/campaigns/${campaign.id}`)
+  }
 
   // Open create modal
   const openCreateModal = () => {
@@ -62,7 +73,7 @@ export default function Campaigns({
 
     setForm({
       name: campaign.name,
-      description: campaign.description,
+      description: campaign.description || '',
       start_date: campaign.start_date,
       end_date: campaign.end_date,
     })
@@ -72,7 +83,7 @@ export default function Campaigns({
   }
 
   // Create or update campaign
-  const handleSubmit = (e) => {
+  const handleSubmit = async (e) => {
     e.preventDefault()
 
     if (form.end_date < form.start_date) {
@@ -80,31 +91,62 @@ export default function Campaigns({
       return
     }
 
-    if (editingId) {
-      setCampaigns((prev) =>
-        prev.map((campaign) =>
-          campaign.id === editingId
-            ? { ...campaign, ...form }
-            : campaign
+    try {
+      setIsSaving(true)
+
+      if (editingId !== null) {
+        const existingCampaign = campaigns.find(
+          (campaign) => campaign.id === editingId
         )
+
+        await updateCampaign(editingId, {
+          ...form,
+          status: existingCampaign?.status || 'Draft',
+        })
+
+        setCampaigns((prev) =>
+          prev.map((campaign) =>
+            campaign.id === editingId
+              ? {
+                  ...campaign,
+                  ...form,
+                }
+              : campaign
+          )
+        )
+
+        alert('Campaign updated successfully.')
+      } else {
+        const newCampaign = await createCampaign({
+          ...form,
+          status: 'Draft',
+        })
+
+        setCampaigns((prev) => [
+          newCampaign,
+          ...prev,
+        ])
+
+        alert('Campaign created successfully.')
+      }
+
+      closeModal()
+    } catch (error) {
+      console.error('Campaign save error:', error)
+
+      alert(
+        error.response?.data?.message ||
+        'Failed to save campaign. Please try again.'
       )
-    } else {
-      const newCampaign = {
-  id: Date.now(),
-  ...form,
-  participants: 0,
-  assignedParticipants: [],
-  status: 'Draft',
-}
-
-      setCampaigns((prev) => [newCampaign, ...prev])
+    } finally {
+      setIsSaving(false)
     }
-
-    closeModal()
   }
 
   // Close modal
   const closeModal = () => {
+    if (isSaving) return
+
     setShowModal(false)
     setEditingId(null)
 
@@ -117,37 +159,81 @@ export default function Campaigns({
   }
 
   // Delete campaign
-  const handleDelete = (id) => {
+  const handleDelete = async (id) => {
     const confirmed = window.confirm(
       'Are you sure you want to delete this campaign?'
     )
 
     if (!confirmed) return
 
-    setCampaigns((prev) =>
-      prev.filter((campaign) => campaign.id !== id)
-    )
+    try {
+      await deleteCampaign(id)
 
-    setActiveMenu(null)
+      setCampaigns((prev) =>
+        prev.filter((campaign) => campaign.id !== id)
+      )
+
+      setActiveMenu(null)
+
+      alert('Campaign deleted successfully.')
+    } catch (error) {
+      console.error('Campaign delete error:', error)
+
+      alert(
+        error.response?.data?.message ||
+        'Failed to delete campaign. Please try again.'
+      )
+    }
   }
 
   // Change campaign status
-  const handleStatusChange = (id, status) => {
-    setCampaigns((prev) =>
-      prev.map((campaign) =>
-        campaign.id === id
-          ? { ...campaign, status }
-          : campaign
-      )
+  const handleStatusChange = async (id, status) => {
+    const campaign = campaigns.find(
+      (item) => item.id === id
     )
 
-    setActiveMenu(null)
+    if (!campaign) return
+
+    try {
+      await updateCampaign(id, {
+        name: campaign.name,
+        description: campaign.description || '',
+        start_date: campaign.start_date,
+        end_date: campaign.end_date,
+        status,
+      })
+
+      setCampaigns((prev) =>
+        prev.map((item) =>
+          item.id === id
+            ? { ...item, status }
+            : item
+        )
+      )
+
+      setActiveMenu(null)
+    } catch (error) {
+      console.error('Campaign status error:', error)
+
+      alert(
+        error.response?.data?.message ||
+        'Failed to update campaign status.'
+      )
+    }
   }
 
-  // View campaign details
-const handleView = (campaign) => {
-  navigate(`/campaigns/${campaign.id}`)
-}
+  // Handle row click
+  const handleRowClick = (campaign) => {
+    if (activeMenu !== null) return
+    handleView(campaign)
+  }
+
+  // Handle keyboard navigation
+  const handleRowKeyDown = (e, campaign) => {
+    if (e.key === 'Enter') {
+      handleView(campaign)
+    }
+  }
 
   return (
     <AdminLayout admin={admin} onLogout={onLogout}>
@@ -209,7 +295,7 @@ const handleView = (campaign) => {
               <span>Total Participants</span>
               <h2>
                 {campaigns.reduce(
-                  (sum, c) => sum + Number(c.participants),
+                  (sum, c) => sum + Number(c.participants || 0),
                   0
                 )}
               </h2>
@@ -256,11 +342,30 @@ const handleView = (campaign) => {
 
               <tbody>
                 {filteredCampaigns.map((campaign) => (
-                  <tr key={campaign.id}>
+                  <tr
+                    key={campaign.id}
+                    className="campaign-clickable-row"
+                    onClick={() => handleRowClick(campaign)}
+                    onKeyDown={(e) =>
+                      handleRowKeyDown(e, campaign)
+                    }
+                    tabIndex={0}
+                    role="link"
+                    aria-label={`View details for ${campaign.name}`}
+                  >
 
                     <td>
                       <div className="campaign-name-cell">
-                        <strong>{campaign.name}</strong>
+                        <strong
+                          className="campaign-name-link"
+                          onClick={(e) => {
+                            e.stopPropagation()
+                            handleView(campaign)
+                          }}
+                        >
+                          {campaign.name}
+                        </strong>
+
                         <span>{campaign.description}</span>
                       </div>
                     </td>
@@ -276,7 +381,7 @@ const handleView = (campaign) => {
                     <td>
                       <div className="participant-count">
                         <Users size={16} />
-                        {campaign.participants}
+                        {campaign.participants || 0}
                       </div>
                     </td>
 
@@ -292,23 +397,30 @@ const handleView = (campaign) => {
                       <div className="campaign-action-wrapper">
 
                         <button
+                          type="button"
                           className="icon-button"
                           title="More options"
-                          onClick={() =>
+                          onClick={(e) => {
+                            e.stopPropagation()
+
                             setActiveMenu(
                               activeMenu === campaign.id
                                 ? null
                                 : campaign.id
                             )
-                          }
+                          }}
                         >
                           <MoreVertical size={19} />
                         </button>
 
                         {activeMenu === campaign.id && (
-                          <div className="campaign-dropdown">
+                          <div
+                            className="campaign-dropdown"
+                            onClick={(e) => e.stopPropagation()}
+                          >
 
                             <button
+                              type="button"
                               onClick={() => handleView(campaign)}
                             >
                               <Eye size={15} />
@@ -316,6 +428,7 @@ const handleView = (campaign) => {
                             </button>
 
                             <button
+                              type="button"
                               onClick={() => openEditModal(campaign)}
                             >
                               <Pencil size={15} />
@@ -331,6 +444,7 @@ const handleView = (campaign) => {
                             {['Draft', 'Active', 'Completed'].map(
                               (status) => (
                                 <button
+                                  type="button"
                                   key={status}
                                   className={
                                     campaign.status === status
@@ -352,6 +466,7 @@ const handleView = (campaign) => {
                             <div className="dropdown-divider" />
 
                             <button
+                              type="button"
                               className="delete-action"
                               onClick={() =>
                                 handleDelete(campaign.id)
@@ -395,7 +510,7 @@ const handleView = (campaign) => {
               <div className="modal-header">
                 <div>
                   <h2>
-                    {editingId
+                    {editingId !== null
                       ? 'Edit Campaign'
                       : 'Create Campaign'}
                   </h2>
@@ -409,6 +524,7 @@ const handleView = (campaign) => {
                   className="icon-button"
                   type="button"
                   onClick={closeModal}
+                  disabled={isSaving}
                 >
                   <X size={20} />
                 </button>
@@ -492,6 +608,7 @@ const handleView = (campaign) => {
                     type="button"
                     className="secondary-button"
                     onClick={closeModal}
+                    disabled={isSaving}
                   >
                     Cancel
                   </button>
@@ -499,82 +616,18 @@ const handleView = (campaign) => {
                   <button
                     type="submit"
                     className="primary-button"
+                    disabled={isSaving}
                   >
-                    {editingId ? 'Save Changes' : 'Create Campaign'}
+                    {isSaving
+                      ? 'Saving...'
+                      : editingId !== null
+                        ? 'Save Changes'
+                        : 'Create Campaign'}
                   </button>
 
                 </div>
 
               </form>
-            </div>
-          </div>
-        )}
-
-        {/* View Details Modal */}
-        {selectedCampaign && (
-          <div className="modal-overlay">
-
-            <div className="campaign-modal">
-
-              <div className="modal-header">
-                <div>
-                  <h2>Campaign Details</h2>
-                  <p>Campaign information overview.</p>
-                </div>
-
-                <button
-                  className="icon-button"
-                  onClick={() => setSelectedCampaign(null)}
-                >
-                  <X size={20} />
-                </button>
-              </div>
-
-              <div className="campaign-details">
-
-                <div>
-                  <span>Campaign Name</span>
-                  <strong>{selectedCampaign.name}</strong>
-                </div>
-
-                <div>
-                  <span>Description</span>
-                  <strong>
-                    {selectedCampaign.description || '-'}
-                  </strong>
-                </div>
-
-                <div>
-                  <span>Start Date</span>
-                  <strong>{selectedCampaign.start_date}</strong>
-                </div>
-
-                <div>
-                  <span>End Date</span>
-                  <strong>{selectedCampaign.end_date}</strong>
-                </div>
-
-                <div>
-                  <span>Participants</span>
-                  <strong>{selectedCampaign.participants}</strong>
-                </div>
-
-                <div>
-                  <span>Status</span>
-                  <strong>{selectedCampaign.status}</strong>
-                </div>
-
-              </div>
-
-              <div className="modal-actions">
-                <button
-                  className="secondary-button"
-                  onClick={() => setSelectedCampaign(null)}
-                >
-                  Close
-                </button>
-              </div>
-
             </div>
           </div>
         )}
