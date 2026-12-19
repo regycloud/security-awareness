@@ -510,3 +510,186 @@
     padding: 15px;
   }
 }
+
+/* ========================================
+   EMAIL APPROVAL WORKFLOW
+======================================== */
+
+.email-approval-details {
+  margin-top: 20px;
+  padding: 18px;
+  border-radius: 12px;
+  border: 1px solid #e5e7eb;
+  background: #f9fafb;
+}
+
+.email-approval-details.pending {
+  background: #fffbeb;
+  border-color: #fde68a;
+}
+
+.email-approval-details.approved {
+  background: #f0fdf4;
+  border-color: #bbf7d0;
+}
+
+.email-approval-details.rejected {
+  background: #fef2f2;
+  border-color: #fecaca;
+}
+
+.approval-info-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+}
+
+.approval-info-row svg {
+  flex-shrink: 0;
+  margin-top: 2px;
+}
+
+.email-approval-details.pending .approval-info-row svg {
+  color: #d97706;
+}
+
+.email-approval-details.approved .approval-info-row svg {
+  color: #16a34a;
+}
+
+.email-approval-details.rejected .approval-info-row svg {
+  color: #dc2626;
+}
+
+.approval-info-row strong {
+  display: block;
+  font-size: 14px;
+  margin-bottom: 5px;
+}
+
+.approval-info-row p {
+  margin: 0;
+  font-size: 13px;
+  color: #64748b;
+  line-height: 1.5;
+}
+
+.approval-action-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: 18px;
+}
+
+.approve-email-button,
+.reject-email-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 10px 16px;
+  border: none;
+  border-radius: 8px;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: 0.2s ease;
+}
+
+.approve-email-button {
+  background: #16a34a;
+  color: white;
+}
+
+.approve-email-button:hover {
+  background: #15803d;
+}
+
+.reject-email-button {
+  background: #dc2626;
+  color: white;
+}
+
+.reject-email-button:hover {
+  background: #b91c1c;
+}
+
+.approve-email-button:disabled,
+.reject-email-button:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+.rejection-reason-text {
+  margin-top: 8px;
+  padding: 12px;
+  border-radius: 8px;
+  background: white;
+  border: 1px solid #fecaca;
+  color: #991b1b;
+  font-size: 13px;
+  line-height: 1.6;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+/* Reject modal */
+
+.reject-email-modal {
+  width: 100%;
+  max-width: 520px;
+  background: white;
+  border-radius: 14px;
+  padding: 24px;
+  box-shadow: 0 20px 50px rgba(0, 0, 0, 0.18);
+}
+
+.rejection-reason-label {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 20px;
+  font-size: 13px;
+  font-weight: 600;
+  color: #374151;
+}
+
+.rejection-reason-label textarea {
+  width: 100%;
+  min-height: 120px;
+  resize: vertical;
+  padding: 12px;
+  border: 1px solid #d1d5db;
+  border-radius: 8px;
+  font-family: inherit;
+  font-size: 13px;
+  line-height: 1.5;
+  box-sizing: border-box;
+}
+
+.rejection-reason-label textarea:focus {
+  outline: none;
+  border-color: #dc2626;
+  box-shadow: 0 0 0 3px rgba(220, 38, 38, 0.1);
+}
+
+.rejection-reason-label small {
+  text-align: right;
+  color: #9ca3af;
+  font-weight: 400;
+}
+
+@media (max-width: 640px) {
+  .approval-action-buttons {
+    flex-direction: column;
+  }
+
+  .approve-email-button,
+  .reject-email-button {
+    width: 100%;
+  }
+
+  .reject-email-modal {
+    padding: 18px;
+  }
+}

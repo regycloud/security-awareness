@@ -17,6 +17,8 @@ import {
   Eye,
   Save,
   AlertCircle,
+  ShieldCheck,
+  ShieldX,
 } from 'lucide-react'
 
 import AdminLayout from '../layouts/AdminLayout'
@@ -32,6 +34,11 @@ import {
   getCampaignEmailSettings,
   saveCampaignEmailSettings,
 } from '../services/campaignEmailSettings'
+
+import {
+  approveCampaignEmail,
+  rejectCampaignEmail,
+} from '../services/campaignEmailApproval'
 
 import {
   getEmailTemplates,
@@ -74,6 +81,12 @@ export default function CampaignDetails({
   const [isLoadingEmail, setIsLoadingEmail] = useState(true)
   const [isSavingEmail, setIsSavingEmail] = useState(false)
   const [isPreviewOpen, setIsPreviewOpen] = useState(false)
+
+  // Approval states
+  const [isApproving, setIsApproving] = useState(false)
+  const [isRejecting, setIsRejecting] = useState(false)
+  const [showRejectModal, setShowRejectModal] = useState(false)
+  const [rejectionReason, setRejectionReason] = useState('')
 
   const campaign = campaigns.find(
     (item) => Number(item.id) === Number(id)
@@ -436,6 +449,13 @@ export default function CampaignDetails({
       return
     }
 
+    const confirmed = window.confirm(
+      'Save this email configuration?\n\n' +
+      'The current approval status will be reset to Pending.'
+    )
+
+    if (!confirmed) return
+
     try {
       setIsSavingEmail(true)
 
@@ -451,6 +471,9 @@ export default function CampaignDetails({
         template_id: Number(selectedTemplateId),
         subject_override: subjectOverride.trim(),
         approval_status: 'pending',
+        approved_at: null,
+        approved_by: null,
+        rejection_reason: null,
       })
 
       alert(
@@ -468,6 +491,74 @@ export default function CampaignDetails({
 
     } finally {
       setIsSavingEmail(false)
+    }
+  }
+
+  // Approve email configuration
+  const handleApproveEmail = async () => {
+    const confirmed = window.confirm(
+      'Approve this email configuration?\n\n' +
+      'Approval will not send any email.'
+    )
+
+    if (!confirmed) return
+
+    try {
+      setIsApproving(true)
+
+      await approveCampaignEmail(campaign.id)
+
+      await loadEmailConfiguration()
+
+      alert('Email configuration approved successfully.')
+
+    } catch (error) {
+      console.error('Failed to approve email configuration:', error)
+
+      alert(
+        error.response?.data?.message ||
+        'Failed to approve email configuration.'
+      )
+
+    } finally {
+      setIsApproving(false)
+    }
+  }
+
+  // Reject email configuration
+  const handleRejectEmail = async () => {
+    const reason = rejectionReason.trim()
+
+    if (!reason) {
+      alert('Please provide a rejection reason.')
+      return
+    }
+
+    try {
+      setIsRejecting(true)
+
+      await rejectCampaignEmail(
+        campaign.id,
+        reason
+      )
+
+      setShowRejectModal(false)
+      setRejectionReason('')
+
+      await loadEmailConfiguration()
+
+      alert('Email configuration rejected.')
+
+    } catch (error) {
+      console.error('Failed to reject email configuration:', error)
+
+      alert(
+        error.response?.data?.message ||
+        'Failed to reject email configuration.'
+      )
+
+    } finally {
+      setIsRejecting(false)
     }
   }
 
@@ -498,6 +589,10 @@ export default function CampaignDetails({
 
   const approvalStatus =
     emailConfiguration?.approval_status || 'pending'
+
+  const canReviewEmail =
+    Boolean(emailConfiguration) &&
+    approvalStatus === 'pending'
 
   return (
     <AdminLayout admin={admin} onLogout={onLogout}>
@@ -585,14 +680,12 @@ export default function CampaignDetails({
               <div>
                 <h3>Email Configuration</h3>
                 <p>
-                  Configure the email template for this campaign.
+                  Configure and review the email template for this campaign.
                 </p>
               </div>
             </div>
 
-            <span
-              className={`approval-badge ${approvalStatus}`}
-            >
+            <span className={`approval-badge ${approvalStatus}`}>
               {approvalStatus.toUpperCase()}
             </span>
           </div>
@@ -707,13 +800,95 @@ export default function CampaignDetails({
 
               </div>
 
+              {/* Approval information */}
+              {emailConfiguration && (
+                <div className={`email-approval-details ${approvalStatus}`}>
+
+                  {approvalStatus === 'pending' && (
+                    <>
+                      <div className="approval-info-row">
+                        <AlertCircle size={18} />
+
+                        <div>
+                          <strong>Awaiting Approval</strong>
+                          <p>
+                            Review the email configuration before approving it.
+                          </p>
+                        </div>
+                      </div>
+
+                      <div className="approval-action-buttons">
+
+                        <button
+                          type="button"
+                          className="approve-email-button"
+                          onClick={handleApproveEmail}
+                          disabled={isApproving || isRejecting}
+                        >
+                          <ShieldCheck size={17} />
+
+                          {isApproving
+                            ? 'Approving...'
+                            : 'Approve Configuration'}
+                        </button>
+
+                        <button
+                          type="button"
+                          className="reject-email-button"
+                          onClick={() => setShowRejectModal(true)}
+                          disabled={isApproving || isRejecting}
+                        >
+                          <ShieldX size={17} />
+                          Reject Configuration
+                        </button>
+
+                      </div>
+                    </>
+                  )}
+
+                  {approvalStatus === 'approved' && (
+                    <div className="approval-info-row">
+                      <ShieldCheck size={20} />
+
+                      <div>
+                        <strong>Configuration Approved</strong>
+                        <p>
+                          Approved at:{' '}
+                          {emailConfiguration.approved_at || '-'}
+                        </p>
+                      </div>
+                    </div>
+                  )}
+
+                  {approvalStatus === 'rejected' && (
+                    <div className="approval-info-row">
+                      <ShieldX size={20} />
+
+                      <div>
+                        <strong>Configuration Rejected</strong>
+
+                        <p>
+                          Rejection reason:
+                        </p>
+
+                        <div className="rejection-reason-text">
+                          {emailConfiguration.rejection_reason ||
+                            'No rejection reason provided.'}
+                        </div>
+                      </div>
+                    </div>
+                  )}
+
+                </div>
+              )}
+
               <div className="email-approval-note">
                 <AlertCircle size={17} />
 
                 <span>
                   Saving or changing the email configuration resets
-                  its approval status to Pending. No email will be
-                  sent by saving this configuration.
+                  its approval status to Pending. Approval does not
+                  send any email.
                 </span>
               </div>
             </>
@@ -1061,6 +1236,88 @@ export default function CampaignDetails({
                 >
                   Close Preview
                 </button>
+              </div>
+
+            </div>
+          </div>
+        )}
+
+        {/* Reject Configuration Modal */}
+        {showRejectModal && (
+          <div
+            className="modal-overlay"
+            onClick={() => {
+              if (!isRejecting) {
+                setShowRejectModal(false)
+              }
+            }}
+          >
+            <div
+              className="reject-email-modal"
+              onClick={(e) => e.stopPropagation()}
+            >
+
+              <div className="modal-header">
+                <div>
+                  <h2>Reject Email Configuration</h2>
+                  <p>Provide a reason for rejecting this configuration.</p>
+                </div>
+
+                <button
+                  className="icon-button"
+                  onClick={() => setShowRejectModal(false)}
+                  disabled={isRejecting}
+                >
+                  <X size={20} />
+                </button>
+              </div>
+
+              <label className="rejection-reason-label">
+                Rejection Reason
+
+                <textarea
+                  value={rejectionReason}
+                  onChange={(e) => setRejectionReason(e.target.value)}
+                  placeholder="Explain why this email configuration is rejected..."
+                  maxLength={5000}
+                  rows={5}
+                />
+
+                <small>
+                  {rejectionReason.length} / 5000 characters
+                </small>
+              </label>
+
+              <div className="modal-actions">
+
+                <button
+                  type="button"
+                  className="secondary-button"
+                  onClick={() => {
+                    setShowRejectModal(false)
+                    setRejectionReason('')
+                  }}
+                  disabled={isRejecting}
+                >
+                  Cancel
+                </button>
+
+                <button
+                  type="button"
+                  className="reject-email-button"
+                  onClick={handleRejectEmail}
+                  disabled={
+                    !rejectionReason.trim() ||
+                    isRejecting
+                  }
+                >
+                  <ShieldX size={17} />
+
+                  {isRejecting
+                    ? 'Rejecting...'
+                    : 'Confirm Rejection'}
+                </button>
+
               </div>
 
             </div>
