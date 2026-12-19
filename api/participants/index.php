@@ -20,6 +20,12 @@ function getJsonInput()
     return is_array($input) ? $input : [];
 }
 
+function validateEmail($email)
+{
+    return filter_var($email, FILTER_VALIDATE_EMAIL) !== false
+        && strlen($email) <= 254;
+}
+
 $method = $_SERVER['REQUEST_METHOD'];
 
 try {
@@ -32,6 +38,7 @@ try {
                 id,
                 employee_id,
                 employee_name,
+                email,
                 department,
                 created_at
             FROM participants
@@ -44,6 +51,8 @@ try {
         foreach ($participants as &$participant) {
             $participant['id'] = (int) $participant['id'];
         }
+
+        unset($participant);
 
         response(200, [
             'status' => 'success',
@@ -58,20 +67,25 @@ try {
 
         $employeeId = trim($data['employee_id'] ?? '');
         $employeeName = trim($data['employee_name'] ?? '');
+        $email = strtolower(trim($data['email'] ?? ''));
         $department = trim($data['department'] ?? '');
 
-        if (!$employeeId || !$employeeName) {
+        if (!$employeeId || !$employeeName || !$email) {
             response(422, [
                 'status' => 'error',
-                'message' => 'Employee ID and employee name are required.'
+                'message' => 'Employee ID, employee name, and email are required.'
+            ]);
+        }
+
+        if (!validateEmail($email)) {
+            response(422, [
+                'status' => 'error',
+                'message' => 'Invalid email address.'
             ]);
         }
 
         // Maximum 50 participants
-        $stmt = $pdo->query("
-            SELECT COUNT(*) FROM participants
-        ");
-
+        $stmt = $pdo->query("SELECT COUNT(*) FROM participants");
         $totalParticipants = (int) $stmt->fetchColumn();
 
         if ($totalParticipants >= 50) {
@@ -89,9 +103,7 @@ try {
             LIMIT 1
         ");
 
-        $stmt->execute([
-            ':employee_id' => $employeeId
-        ]);
+        $stmt->execute([':employee_id' => $employeeId]);
 
         if ($stmt->fetch()) {
             response(409, [
@@ -100,12 +112,29 @@ try {
             ]);
         }
 
+        // Check duplicate email
+        $stmt = $pdo->prepare("
+            SELECT id
+            FROM participants
+            WHERE email = :email
+            LIMIT 1
+        ");
+
+        $stmt->execute([':email' => $email]);
+
+        if ($stmt->fetch()) {
+            response(409, [
+                'status' => 'error',
+                'message' => 'Email address already exists.'
+            ]);
+        }
+
         // Insert participant
         $sql = "
             INSERT INTO participants
-                (employee_id, employee_name, department)
+                (employee_id, employee_name, email, department)
             VALUES
-                (:employee_id, :employee_name, :department)
+                (:employee_id, :employee_name, :email, :department)
         ";
 
         $stmt = $pdo->prepare($sql);
@@ -113,6 +142,7 @@ try {
         $stmt->execute([
             ':employee_id' => $employeeId,
             ':employee_name' => $employeeName,
+            ':email' => $email,
             ':department' => $department
         ]);
 
@@ -125,6 +155,7 @@ try {
                 'id' => $id,
                 'employee_id' => $employeeId,
                 'employee_name' => $employeeName,
+                'email' => $email,
                 'department' => $department
             ]
         ]);
@@ -138,12 +169,20 @@ try {
         $id = (int) ($data['id'] ?? 0);
         $employeeId = trim($data['employee_id'] ?? '');
         $employeeName = trim($data['employee_name'] ?? '');
+        $email = strtolower(trim($data['email'] ?? ''));
         $department = trim($data['department'] ?? '');
 
-        if (!$id || !$employeeId || !$employeeName) {
+        if (!$id || !$employeeId || !$employeeName || !$email) {
             response(422, [
                 'status' => 'error',
-                'message' => 'Invalid participant data.'
+                'message' => 'Invalid participant data. Email is required.'
+            ]);
+        }
+
+        if (!validateEmail($email)) {
+            response(422, [
+                'status' => 'error',
+                'message' => 'Invalid email address.'
             ]);
         }
 
@@ -185,12 +224,34 @@ try {
             ]);
         }
 
+        // Check duplicate email
+        $stmt = $pdo->prepare("
+            SELECT id
+            FROM participants
+            WHERE email = :email
+            AND id != :id
+            LIMIT 1
+        ");
+
+        $stmt->execute([
+            ':email' => $email,
+            ':id' => $id
+        ]);
+
+        if ($stmt->fetch()) {
+            response(409, [
+                'status' => 'error',
+                'message' => 'Email address already exists.'
+            ]);
+        }
+
         // Update participant
         $sql = "
             UPDATE participants
             SET
                 employee_id = :employee_id,
                 employee_name = :employee_name,
+                email = :email,
                 department = :department
             WHERE id = :id
         ";
@@ -200,6 +261,7 @@ try {
         $stmt->execute([
             ':employee_id' => $employeeId,
             ':employee_name' => $employeeName,
+            ':email' => $email,
             ':department' => $department,
             ':id' => $id
         ]);
@@ -211,6 +273,7 @@ try {
                 'id' => $id,
                 'employee_id' => $employeeId,
                 'employee_name' => $employeeName,
+                'email' => $email,
                 'department' => $department
             ]
         ]);
@@ -231,7 +294,6 @@ try {
 
         $pdo->beginTransaction();
 
-        // Delete related campaign events
         $stmt = $pdo->prepare("
             DELETE ce
             FROM campaign_events ce
@@ -242,7 +304,6 @@ try {
 
         $stmt->execute([':id' => $id]);
 
-        // Delete campaign assignments
         $stmt = $pdo->prepare("
             DELETE FROM campaign_participants
             WHERE participant_id = :id
@@ -250,7 +311,6 @@ try {
 
         $stmt->execute([':id' => $id]);
 
-        // Delete participant
         $stmt = $pdo->prepare("
             DELETE FROM participants
             WHERE id = :id

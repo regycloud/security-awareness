@@ -1,14 +1,14 @@
 <?php
 
-require_once __DIR__ . '/../config/session.php';
+require_once __DIR__ . '/../config/csrf.php';
 
 function requireAdmin()
 {
+    // Check admin authentication
     if (!isset($_SESSION['admin_id'])) {
-
         http_response_code(401);
 
-        header('Content-Type: application/json');
+        header('Content-Type: application/json; charset=utf-8');
 
         echo json_encode([
             'status' => 'error',
@@ -17,4 +17,7 @@ function requireAdmin()
 
         exit;
     }
+
+    // Validate CSRF token for state-changing requests
+    requireCsrf();
 }

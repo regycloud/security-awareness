@@ -1,13 +1,13 @@
 <?php
 
-header('Content-Type: application/json');
+header('Content-Type: application/json; charset=utf-8');
 
 require_once __DIR__ . '/../config/database.php';
 require_once __DIR__ . '/../middleware/auth.php';
 
 requireAdmin();
 
-function response($status, $data)
+function respond($status, $data)
 {
     http_response_code($status);
     echo json_encode($data);
@@ -24,258 +24,249 @@ $method = $_SERVER['REQUEST_METHOD'];
 
 try {
 
-    // GET: Retrieve all participants
+    // GET: Retrieve all campaigns
     if ($method === 'GET') {
 
         $sql = "
             SELECT
-                id,
-                employee_id,
-                employee_name,
-                department,
-                created_at
-            FROM participants
-            ORDER BY created_at DESC
+                c.id,
+                c.campaign_name AS name,
+                c.description,
+                c.start_date,
+                c.end_date,
+                c.status,
+                c.created_at,
+                COUNT(cp.id) AS participants
+            FROM campaigns c
+            LEFT JOIN campaign_participants cp
+                ON cp.campaign_id = c.id
+            GROUP BY
+                c.id,
+                c.campaign_name,
+                c.description,
+                c.start_date,
+                c.end_date,
+                c.status,
+                c.created_at
+            ORDER BY c.created_at DESC
         ";
 
         $stmt = $pdo->query($sql);
-        $participants = $stmt->fetchAll();
+        $campaigns = $stmt->fetchAll();
 
-        foreach ($participants as &$participant) {
-            $participant['id'] = (int) $participant['id'];
+        foreach ($campaigns as &$campaign) {
+            $campaign['id'] = (int) $campaign['id'];
+            $campaign['participants'] = (int) $campaign['participants'];
         }
 
-        response(200, [
+        respond(200, [
             'status' => 'success',
-            'data' => $participants
+            'data' => $campaigns
         ]);
     }
 
-    // POST: Create participant
+    // POST: Create campaign
     if ($method === 'POST') {
 
         $data = getJsonInput();
 
-        $employeeId = trim($data['employee_id'] ?? '');
-        $employeeName = trim($data['employee_name'] ?? '');
-        $department = trim($data['department'] ?? '');
+        $name = trim($data['name'] ?? '');
+        $description = trim($data['description'] ?? '');
+        $startDate = $data['start_date'] ?? null;
+        $endDate = $data['end_date'] ?? null;
+        $status = $data['status'] ?? 'Draft';
 
-        if (!$employeeId || !$employeeName) {
-            response(422, [
+        $allowedStatuses = ['Draft', 'Active', 'Completed'];
+
+        if ($name === '' || !$startDate || !$endDate) {
+            respond(422, [
                 'status' => 'error',
-                'message' => 'Employee ID and employee name are required.'
+                'message' => 'Campaign name and dates are required.'
             ]);
         }
 
-        // Check maximum participant limit
-        $stmt = $pdo->query("
-            SELECT COUNT(*) FROM participants
-        ");
-
-        $totalParticipants = (int) $stmt->fetchColumn();
-
-        if ($totalParticipants >= 50) {
-            response(422, [
+        if (!in_array($status, $allowedStatuses, true)) {
+            respond(422, [
                 'status' => 'error',
-                'message' => 'Maximum 50 participants allowed.'
+                'message' => 'Invalid campaign status.'
             ]);
         }
 
-        // Check duplicate employee ID
-        $stmt = $pdo->prepare("
-            SELECT id
-            FROM participants
-            WHERE employee_id = :employee_id
-            LIMIT 1
-        ");
-
-        $stmt->execute([
-            ':employee_id' => $employeeId
-        ]);
-
-        if ($stmt->fetch()) {
-            response(409, [
+        if (strtotime($endDate) < strtotime($startDate)) {
+            respond(422, [
                 'status' => 'error',
-                'message' => 'Employee ID already exists.'
+                'message' => 'End date cannot be earlier than start date.'
             ]);
         }
 
         $sql = "
-            INSERT INTO participants
-                (employee_id, employee_name, department)
-            VALUES
-                (:employee_id, :employee_name, :department)
+            INSERT INTO campaigns (
+                campaign_name,
+                description,
+                start_date,
+                end_date,
+                status
+            )
+            VALUES (?, ?, ?, ?, ?)
         ";
 
         $stmt = $pdo->prepare($sql);
-
         $stmt->execute([
-            ':employee_id' => $employeeId,
-            ':employee_name' => $employeeName,
-            ':department' => $department
+            $name,
+            $description,
+            $startDate,
+            $endDate,
+            $status
         ]);
 
         $id = (int) $pdo->lastInsertId();
 
-        response(201, [
+        respond(201, [
             'status' => 'success',
-            'message' => 'Participant created successfully.',
+            'message' => 'Campaign created successfully.',
             'data' => [
                 'id' => $id,
-                'employee_id' => $employeeId,
-                'employee_name' => $employeeName,
-                'department' => $department
+                'name' => $name,
+                'description' => $description,
+                'start_date' => $startDate,
+                'end_date' => $endDate,
+                'status' => $status,
+                'participants' => 0
             ]
         ]);
     }
 
-    // PUT: Update participant
+    // PUT: Update campaign
     if ($method === 'PUT') {
 
         $data = getJsonInput();
 
         $id = (int) ($data['id'] ?? 0);
-        $employeeId = trim($data['employee_id'] ?? '');
-        $employeeName = trim($data['employee_name'] ?? '');
-        $department = trim($data['department'] ?? '');
+        $name = trim($data['name'] ?? '');
+        $description = trim($data['description'] ?? '');
+        $startDate = $data['start_date'] ?? null;
+        $endDate = $data['end_date'] ?? null;
+        $status = $data['status'] ?? 'Draft';
 
-        if (!$id || !$employeeId || !$employeeName) {
-            response(422, [
+        $allowedStatuses = ['Draft', 'Active', 'Completed'];
+
+        if (!$id || $name === '' || !$startDate || !$endDate) {
+            respond(422, [
                 'status' => 'error',
-                'message' => 'Invalid participant data.'
+                'message' => 'Invalid campaign data.'
             ]);
         }
 
-        // Check participant exists
+        if (!in_array($status, $allowedStatuses, true)) {
+            respond(422, [
+                'status' => 'error',
+                'message' => 'Invalid campaign status.'
+            ]);
+        }
+
+        if (strtotime($endDate) < strtotime($startDate)) {
+            respond(422, [
+                'status' => 'error',
+                'message' => 'End date cannot be earlier than start date.'
+            ]);
+        }
+
         $stmt = $pdo->prepare("
-            SELECT id
-            FROM participants
-            WHERE id = :id
-            LIMIT 1
-        ");
-
-        $stmt->execute([':id' => $id]);
-
-        if (!$stmt->fetch()) {
-            response(404, [
-                'status' => 'error',
-                'message' => 'Participant not found.'
-            ]);
-        }
-
-        // Check duplicate employee ID
-        $stmt = $pdo->prepare("
-            SELECT id
-            FROM participants
-            WHERE employee_id = :employee_id
-            AND id != :id
-            LIMIT 1
-        ");
-
-        $stmt->execute([
-            ':employee_id' => $employeeId,
-            ':id' => $id
-        ]);
-
-        if ($stmt->fetch()) {
-            response(409, [
-                'status' => 'error',
-                'message' => 'Employee ID already exists.'
-            ]);
-        }
-
-        $sql = "
-            UPDATE participants
+            UPDATE campaigns
             SET
-                employee_id = :employee_id,
-                employee_name = :employee_name,
-                department = :department
-            WHERE id = :id
-        ";
-
-        $stmt = $pdo->prepare($sql);
+                campaign_name = ?,
+                description = ?,
+                start_date = ?,
+                end_date = ?,
+                status = ?
+            WHERE id = ?
+        ");
 
         $stmt->execute([
-            ':employee_id' => $employeeId,
-            ':employee_name' => $employeeName,
-            ':department' => $department,
-            ':id' => $id
+            $name,
+            $description,
+            $startDate,
+            $endDate,
+            $status,
+            $id
         ]);
 
-        response(200, [
+        if ($stmt->rowCount() === 0) {
+            $check = $pdo->prepare("
+                SELECT id FROM campaigns WHERE id = ?
+            ");
+            $check->execute([$id]);
+
+            if (!$check->fetch()) {
+                respond(404, [
+                    'status' => 'error',
+                    'message' => 'Campaign not found.'
+                ]);
+            }
+        }
+
+        respond(200, [
             'status' => 'success',
-            'message' => 'Participant updated successfully.',
-            'data' => [
-                'id' => $id,
-                'employee_id' => $employeeId,
-                'employee_name' => $employeeName,
-                'department' => $department
-            ]
+            'message' => 'Campaign updated successfully.'
         ]);
     }
 
-    // DELETE: Delete participant and related campaign records
+    // DELETE: Delete campaign and related records
     if ($method === 'DELETE') {
 
         $data = getJsonInput();
         $id = (int) ($data['id'] ?? 0);
 
         if (!$id) {
-            response(422, [
+            respond(422, [
                 'status' => 'error',
-                'message' => 'Participant ID is required.'
+                'message' => 'Campaign ID is required.'
             ]);
         }
 
         $pdo->beginTransaction();
 
-        // Delete related campaign events
         $stmt = $pdo->prepare("
             DELETE ce
             FROM campaign_events ce
             INNER JOIN campaign_participants cp
                 ON ce.campaign_participant_id = cp.id
-            WHERE cp.participant_id = :id
+            WHERE cp.campaign_id = ?
         ");
+        $stmt->execute([$id]);
 
-        $stmt->execute([':id' => $id]);
-
-        // Delete campaign assignments
         $stmt = $pdo->prepare("
             DELETE FROM campaign_participants
-            WHERE participant_id = :id
+            WHERE campaign_id = ?
         ");
+        $stmt->execute([$id]);
 
-        $stmt->execute([':id' => $id]);
-
-        // Delete participant
         $stmt = $pdo->prepare("
-            DELETE FROM participants
-            WHERE id = :id
+            DELETE FROM campaigns
+            WHERE id = ?
         ");
-
-        $stmt->execute([':id' => $id]);
+        $stmt->execute([$id]);
 
         if ($stmt->rowCount() === 0) {
             $pdo->rollBack();
 
-            response(404, [
+            respond(404, [
                 'status' => 'error',
-                'message' => 'Participant not found.'
+                'message' => 'Campaign not found.'
             ]);
         }
 
         $pdo->commit();
 
-        response(200, [
+        respond(200, [
             'status' => 'success',
-            'message' => 'Participant deleted successfully.'
+            'message' => 'Campaign deleted successfully.'
         ]);
     }
 
     header('Allow: GET, POST, PUT, DELETE');
 
-    response(405, [
+    respond(405, [
         'status' => 'error',
         'message' => 'Method not allowed.'
     ]);
@@ -286,9 +277,9 @@ try {
         $pdo->rollBack();
     }
 
-    error_log('Participant API error: ' . $e->getMessage());
+    error_log('Campaign API error: ' . $e->getMessage());
 
-    response(500, [
+    respond(500, [
         'status' => 'error',
         'message' => 'An internal server error occurred.'
     ]);

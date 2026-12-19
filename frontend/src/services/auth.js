@@ -1,7 +1,8 @@
-import api from './api'
+import api, { setCsrfToken } from './api'
 
 const USE_MOCK_AUTH = import.meta.env.VITE_USE_MOCK_AUTH === 'true'
 
+// Login
 export const login = async (username, password) => {
   if (USE_MOCK_AUTH) {
     if (!username || !password) {
@@ -10,7 +11,7 @@ export const login = async (username, password) => {
 
     const admin = {
       id: 1,
-      username: username,
+      username,
     }
 
     localStorage.setItem('mock_admin', JSON.stringify(admin))
@@ -26,12 +27,18 @@ export const login = async (username, password) => {
     password,
   })
 
+  // Store CSRF token in memory
+  setCsrfToken(response.data.csrf_token)
+
   return response.data
 }
 
+// Get current authenticated user
 export const getCurrentUser = async () => {
   if (USE_MOCK_AUTH) {
-    const admin = JSON.parse(localStorage.getItem('mock_admin') || 'null')
+    const admin = JSON.parse(
+      localStorage.getItem('mock_admin') || 'null'
+    )
 
     return {
       authenticated: !!admin,
@@ -40,15 +47,28 @@ export const getCurrentUser = async () => {
   }
 
   const response = await api.get('/auth/me.php')
+
+  // Restore CSRF token after browser refresh
+  if (response.data.authenticated) {
+    setCsrfToken(response.data.csrf_token)
+  }
+
   return response.data
 }
 
+// Logout
 export const logout = async () => {
   if (USE_MOCK_AUTH) {
     localStorage.removeItem('mock_admin')
+    setCsrfToken(null)
+
     return { status: 'success' }
   }
 
-  const response = await api.post('/auth/logout.php')
-  return response.data
+  try {
+    const response = await api.post('/auth/logout.php')
+    return response.data
+  } finally {
+    setCsrfToken(null)
+  }
 }

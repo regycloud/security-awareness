@@ -9,13 +9,19 @@ import {
   Trash2,
   CalendarDays,
   UserPlus,
+  Copy,
+  Check,
+  ExternalLink,
+  RefreshCw,
 } from 'lucide-react'
 
 import AdminLayout from '../layouts/AdminLayout'
+
 import {
   getCampaignParticipants,
   assignCampaignParticipants,
   removeCampaignParticipant,
+  regenerateTrackingToken,
 } from '../services/campaignParticipants'
 
 import './CampaignDetails.css'
@@ -23,9 +29,9 @@ import './CampaignDetails.css'
 export default function CampaignDetails({
   admin,
   onLogout,
-  campaigns,
+  campaigns = [],
   setCampaigns,
-  participants,
+  participants = [],
 }) {
   const { id } = useParams()
   const navigate = useNavigate()
@@ -35,15 +41,22 @@ export default function CampaignDetails({
   const [selectedIds, setSelectedIds] = useState([])
 
   const [assignedEmployees, setAssignedEmployees] = useState([])
+
   const [isLoading, setIsLoading] = useState(true)
   const [isSaving, setIsSaving] = useState(false)
   const [deletingId, setDeletingId] = useState(null)
+  const [regeneratingId, setRegeneratingId] = useState(null)
+
+  // Temporary raw tracking tokens
+  const [trackingTokens, setTrackingTokens] = useState({})
+
+  const [copiedId, setCopiedId] = useState(null)
 
   const campaign = campaigns.find(
     (item) => Number(item.id) === Number(id)
   )
 
-  // Load assigned participants from MySQL
+  // Load assigned participants
   const loadAssignedParticipants = async () => {
     if (!campaign) return
 
@@ -73,14 +86,14 @@ export default function CampaignDetails({
     }
   }, [campaign?.id])
 
-  // Normalize assigned participant IDs
+  // Assigned participant IDs
   const assignedIds = assignedEmployees.map(
     (person) => Number(person.participant_id)
   )
 
   // Available employees
   const availableEmployees = participants.filter((person) => {
-    const keyword = search.toLowerCase()
+    const keyword = search.toLowerCase().trim()
 
     const employeeName = (person.employee_name || '').toLowerCase()
     const employeeId = (person.employee_id || '').toLowerCase()
@@ -97,8 +110,10 @@ export default function CampaignDetails({
     )
   })
 
-  // Update campaign participant count in React state
+  // Update campaign participant count
   const updateCampaignCount = (count) => {
+    if (typeof setCampaigns !== 'function' || !campaign) return
+
     setCampaigns((prev) =>
       prev.map((item) =>
         Number(item.id) === Number(campaign.id)
@@ -136,12 +151,27 @@ export default function CampaignDetails({
     try {
       setIsSaving(true)
 
-      await assignCampaignParticipants(
+      const result = await assignCampaignParticipants(
         campaign.id,
         selectedIds
       )
 
-      // Reload assignments from MySQL
+      // Capture newly generated tokens
+      const newAssignments = result.data?.assignments || []
+      const newTokens = {}
+
+      newAssignments.forEach((assignment) => {
+        if (assignment.tracking_token) {
+          newTokens[assignment.assignment_id] =
+            assignment.tracking_token
+        }
+      })
+
+      setTrackingTokens((prev) => ({
+        ...prev,
+        ...newTokens,
+      }))
+
       const data = await getCampaignParticipants(campaign.id)
 
       setAssignedEmployees(data || [])
@@ -151,7 +181,14 @@ export default function CampaignDetails({
       setSearch('')
       setShowAssignModal(false)
 
-      alert('Participants assigned successfully.')
+      if (newAssignments.length > 0) {
+        alert(
+          `${newAssignments.length} participant(s) assigned successfully.\n\n` +
+          'Copy and save the tracking URLs now.'
+        )
+      } else {
+        alert('No new participants were assigned.')
+      }
 
     } catch (error) {
       console.error('Failed to assign participants:', error)
@@ -166,8 +203,100 @@ export default function CampaignDetails({
     }
   }
 
+  // Generate tracking URL
+  const getTrackingUrl = (token) => {
+    if (!token) return null
+
+    return `${window.location.origin}/simulation/email?token=${encodeURIComponent(token)}`
+  }
+
+  // Copy tracking URL
+  const handleCopyTrackingUrl = async (assignmentId) => {
+    const token = trackingTokens[assignmentId]
+
+    if (!token) {
+      alert('Tracking token is not available. Regenerate it first.')
+      return
+    }
+
+    try {
+      await navigator.clipboard.writeText(getTrackingUrl(token))
+
+      setCopiedId(assignmentId)
+
+      setTimeout(() => {
+        setCopiedId(null)
+      }, 2000)
+
+    } catch (error) {
+      console.error('Failed to copy tracking URL:', error)
+
+      alert('Unable to copy URL. Check browser clipboard permissions.')
+    }
+  }
+
+  // Open tracking URL
+  const handleOpenTrackingUrl = (assignmentId) => {
+    const token = trackingTokens[assignmentId]
+
+    if (!token) {
+      alert('Tracking token is not available.')
+      return
+    }
+
+    window.open(
+      getTrackingUrl(token),
+      '_blank',
+      'noopener,noreferrer'
+    )
+  }
+
+  // Regenerate tracking token
+  const handleRegenerateToken = async (assignmentId) => {
+    const confirmed = window.confirm(
+      'Regenerate tracking URL for this participant?\n\n' +
+      'The previous URL will stop working. Existing tracking history will remain.'
+    )
+
+    if (!confirmed) return
+
+    try {
+      setRegeneratingId(Number(assignmentId))
+
+      const result = await regenerateTrackingToken(assignmentId)
+
+      const newToken = result.data?.tracking_token
+
+      if (!newToken) {
+        throw new Error('New tracking token was not returned.')
+      }
+
+      setTrackingTokens((prev) => ({
+        ...prev,
+        [assignmentId]: newToken,
+      }))
+
+      alert(
+        'Tracking URL regenerated successfully.\n\n' +
+        'Copy and save the new URL now.'
+      )
+
+    } catch (error) {
+      console.error('Failed to regenerate tracking token:', error)
+
+      alert(
+        error.response?.data?.message ||
+        error.message ||
+        'Failed to regenerate tracking URL.'
+      )
+
+    } finally {
+      setRegeneratingId(null)
+    }
+  }
+
   // Remove participant
-  const handleRemove = async (employeeId) => {
+  const handleRemove = async (employeeId, assignmentId) => {
     const confirmed = window.confirm(
       'Remove this employee from the campaign?\n\n' +
       'Their campaign tracking events will also be deleted.'
@@ -183,7 +312,12 @@ export default function CampaignDetails({
         employeeId
       )
 
-      // Reload assignments from MySQL
+      setTrackingTokens((prev) => {
+        const updated = { ...prev }
+        delete updated[assignmentId]
+        return updated
+      })
+
       const data = await getCampaignParticipants(campaign.id)
 
       setAssignedEmployees(data || [])
@@ -220,11 +354,12 @@ export default function CampaignDetails({
     )
   }
 
+  const campaignStatus = campaign.status || 'Draft'
+
   return (
     <AdminLayout admin={admin} onLogout={onLogout}>
       <div className="campaign-details-page">
 
-        {/* Back Button */}
         <button
           className="back-button"
           onClick={() => navigate('/campaigns')}
@@ -238,12 +373,12 @@ export default function CampaignDetails({
 
           <div>
             <div className="detail-title-row">
-              <h1>{campaign.name}</h1>
+              <h1>{campaign.name || campaign.campaign_name}</h1>
 
               <span
-                className={`campaign-status ${campaign.status.toLowerCase()}`}
+                className={`campaign-status ${String(campaignStatus).toLowerCase()}`}
               >
-                {campaign.status}
+                {campaignStatus}
               </span>
             </div>
 
@@ -320,6 +455,7 @@ export default function CampaignDetails({
                   <th>Employee ID</th>
                   <th>Employee Name</th>
                   <th>Department</th>
+                  <th>Tracking URL</th>
                   <th>Action</th>
                 </tr>
               </thead>
@@ -328,60 +464,143 @@ export default function CampaignDetails({
 
                 {isLoading ? (
                   <tr>
-                    <td colSpan="4" className="empty-assigned">
+                    <td colSpan="5" className="empty-assigned">
                       Loading participants...
                     </td>
                   </tr>
                 ) : (
                   <>
-                    {assignedEmployees.map((person) => (
-                      <tr key={person.assignment_id}>
+                    {assignedEmployees.map((person) => {
+                      const assignmentId = Number(person.assignment_id)
+                      const hasToken = Boolean(trackingTokens[assignmentId])
+                      const isRegenerating = regeneratingId === assignmentId
 
-                        <td>
-                          <strong>{person.employee_id}</strong>
-                        </td>
+                      return (
+                        <tr key={assignmentId}>
 
-                        <td>
-                          <div className="assigned-person">
-                            <div className="participant-avatar">
-                              {(person.employee_name || '?')
-                                .charAt(0)
-                                .toUpperCase()}
+                          <td>
+                            <strong>{person.employee_id}</strong>
+                          </td>
+
+                          <td>
+                            <div className="assigned-person">
+                              <div className="participant-avatar">
+                                {(person.employee_name || '?')
+                                  .charAt(0)
+                                  .toUpperCase()}
+                              </div>
+
+                              {person.employee_name}
                             </div>
+                          </td>
 
-                            {person.employee_name}
-                          </div>
-                        </td>
+                          <td>
+                            {person.department || '-'}
+                          </td>
 
-                        <td>
-                          {person.department || '-'}
-                        </td>
+                          <td>
+                            {hasToken ? (
+                              <div className="tracking-actions">
 
-                        <td>
-                          <button
-                            className="remove-participant-button"
-                            title="Remove participant"
-                            onClick={() =>
-                              handleRemove(person.participant_id)
-                            }
-                            disabled={
-                              deletingId === Number(person.participant_id)
-                            }
-                          >
-                            <Trash2 size={16} />
+                                <button
+                                  className="secondary-button"
+                                  onClick={() =>
+                                    handleCopyTrackingUrl(assignmentId)
+                                  }
+                                >
+                                  {copiedId === assignmentId ? (
+                                    <Check size={15} />
+                                  ) : (
+                                    <Copy size={15} />
+                                  )}
 
-                            {deletingId === Number(person.participant_id)
-                              ? 'Removing...'
-                              : 'Remove'}
-                          </button>
-                        </td>
+                                  {copiedId === assignmentId
+                                    ? 'Copied'
+                                    : 'Copy URL'}
+                                </button>
 
-                      </tr>
-                    ))}
+                                <button
+                                  className="secondary-button"
+                                  onClick={() =>
+                                    handleOpenTrackingUrl(assignmentId)
+                                  }
+                                  title="Open simulation"
+                                >
+                                  <ExternalLink size={15} />
+                                </button>
+
+                                <button
+                                  className="secondary-button"
+                                  onClick={() =>
+                                    handleRegenerateToken(assignmentId)
+                                  }
+                                  title="Regenerate tracking URL"
+                                  disabled={isRegenerating}
+                                >
+                                  <RefreshCw
+                                    size={15}
+                                    className={isRegenerating ? 'spin' : ''}
+                                  />
+                                </button>
+
+                              </div>
+                            ) : (
+                              <div className="tracking-actions">
+
+                                <span className="tracking-unavailable">
+                                  Token unavailable
+                                </span>
+
+                                <button
+                                  className="secondary-button"
+                                  onClick={() =>
+                                    handleRegenerateToken(assignmentId)
+                                  }
+                                  disabled={isRegenerating}
+                                >
+                                  <RefreshCw
+                                    size={15}
+                                    className={isRegenerating ? 'spin' : ''}
+                                  />
+
+                                  {isRegenerating
+                                    ? 'Generating...'
+                                    : 'Regenerate URL'}
+                                </button>
+
+                              </div>
+                            )}
+                          </td>
+
+                          <td>
+                            <button
+                              className="remove-participant-button"
+                              title="Remove participant"
+                              onClick={() =>
+                                handleRemove(
+                                  person.participant_id,
+                                  assignmentId
+                                )
+                              }
+                              disabled={
+                                deletingId === Number(person.participant_id)
+                              }
+                            >
+                              <Trash2 size={16} />
+
+                              {deletingId === Number(person.participant_id)
+                                ? 'Removing...'
+                                : 'Remove'}
+                            </button>
+                          </td>
+
+                        </tr>
+                      )
+                    })}
 
                     {assignedEmployees.length === 0 && (
                       <tr>
-                        <td colSpan="4" className="empty-assigned">
+                        <td colSpan="5" className="empty-assigned">
                           No participants assigned yet.
                         </td>
                       </tr>
@@ -394,6 +613,13 @@ export default function CampaignDetails({
             </table>
 
           </div>
+
+          <div className="tracking-note">
+            <strong>Important:</strong> Tracking URLs are available
+            immediately after assignment or regeneration. Copy and
+            save them before leaving or refreshing this page.
+          </div>
+
         </div>
 
         {/* Assign Participants Modal */}
@@ -432,13 +658,8 @@ export default function CampaignDetails({
               </div>
 
               <div className="assign-selection-info">
-                <span>
-                  {selectedIds.length} selected
-                </span>
-
-                <span>
-                  {50 - assignedIds.length} slots available
-                </span>
+                <span>{selectedIds.length} selected</span>
+                <span>{50 - assignedIds.length} slots available</span>
               </div>
 
               <div className="assign-employee-list">
@@ -496,9 +717,7 @@ export default function CampaignDetails({
                 <button
                   className="primary-button"
                   onClick={handleAssign}
-                  disabled={
-                    selectedIds.length === 0 || isSaving
-                  }
+                  disabled={selectedIds.length === 0 || isSaving}
                 >
                   <Plus size={17} />
 

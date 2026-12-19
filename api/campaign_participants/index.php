@@ -1,6 +1,6 @@
 <?php
 
-header('Content-Type: application/json');
+header('Content-Type: application/json; charset=utf-8');
 
 require_once __DIR__ . '/../config/database.php';
 require_once __DIR__ . '/../middleware/auth.php';
@@ -35,7 +35,11 @@ try {
 
     if ($method === 'GET') {
 
-        $campaignId = filter_input(INPUT_GET, 'campaign_id', FILTER_VALIDATE_INT);
+        $campaignId = filter_input(
+            INPUT_GET,
+            'campaign_id',
+            FILTER_VALIDATE_INT
+        );
 
         if (!$campaignId || $campaignId <= 0) {
             respond(400, 'error', 'Invalid campaign ID.');
@@ -78,7 +82,14 @@ try {
 
     if ($method === 'POST') {
 
-        $input = json_decode(file_get_contents('php://input'), true);
+        $input = json_decode(
+            file_get_contents('php://input'),
+            true
+        );
+
+        if (!is_array($input)) {
+            respond(400, 'error', 'Invalid JSON request.');
+        }
 
         $campaignId = isset($input['campaign_id'])
             ? (int) $input['campaign_id']
@@ -91,7 +102,11 @@ try {
         }
 
         if (!is_array($participantIds) || empty($participantIds)) {
-            respond(400, 'error', 'Please select at least one participant.');
+            respond(
+                400,
+                'error',
+                'Please select at least one participant.'
+            );
         }
 
         // Normalize participant IDs and remove duplicates
@@ -121,6 +136,7 @@ try {
 
         if (!$stmt->fetch()) {
             $pdo->rollBack();
+
             respond(404, 'error', 'Campaign not found.');
         }
 
@@ -144,10 +160,19 @@ try {
         );
 
         // Maximum 50 participants per campaign
-        if (count($existingIds) + count($newParticipantIds) > 50) {
+        if (
+            count($existingIds) + count($newParticipantIds) > 50
+        ) {
             $pdo->rollBack();
-            respond(400, 'error', 'A campaign can have a maximum of 50 participants.');
+
+            respond(
+                400,
+                'error',
+                'A campaign can have a maximum of 50 participants.'
+            );
         }
+
+        $createdAssignments = [];
 
         if (!empty($newParticipantIds)) {
 
@@ -158,24 +183,39 @@ try {
             );
 
             $stmt = $pdo->prepare("
-                SELECT id
+                SELECT
+                    id,
+                    employee_id,
+                    employee_name,
+                    department
                 FROM participants
                 WHERE id IN ($placeholders)
             ");
 
             $stmt->execute($newParticipantIds);
 
-            $validIds = array_map(
-                'intval',
-                $stmt->fetchAll(PDO::FETCH_COLUMN)
-            );
+            $validParticipants = $stmt->fetchAll();
 
-            if (count($validIds) !== count($newParticipantIds)) {
+            if (
+                count($validParticipants) !== count($newParticipantIds)
+            ) {
                 $pdo->rollBack();
-                respond(400, 'error', 'One or more participants do not exist.');
+
+                respond(
+                    400,
+                    'error',
+                    'One or more participants do not exist.'
+                );
             }
 
-            // Insert assignments
+            // Map participant details by ID
+            $participantMap = [];
+
+            foreach ($validParticipants as $participant) {
+                $participantMap[(int) $participant['id']] = $participant;
+            }
+
+            // Prepare assignment insert
             $insertStmt = $pdo->prepare("
                 INSERT INTO campaign_participants (
                     campaign_id,
@@ -187,8 +227,10 @@ try {
 
             foreach ($newParticipantIds as $participantId) {
 
-                // Generate a unique tracking token hash
+                // Generate cryptographically secure random token
                 $rawToken = bin2hex(random_bytes(32));
+
+                // Store only SHA-256 hash in database
                 $tokenHash = hash('sha256', $rawToken);
 
                 $insertStmt->execute([
@@ -196,6 +238,19 @@ try {
                     $participantId,
                     $tokenHash
                 ]);
+
+                $participant = $participantMap[$participantId];
+
+                // Return raw token only when assignment is created
+                $createdAssignments[] = [
+                    'assignment_id' => (int) $pdo->lastInsertId(),
+                    'campaign_id' => $campaignId,
+                    'participant_id' => $participantId,
+                    'employee_id' => $participant['employee_id'],
+                    'employee_name' => $participant['employee_name'],
+                    'department' => $participant['department'],
+                    'tracking_token' => $rawToken
+                ];
             }
         }
 
@@ -207,7 +262,8 @@ try {
             'Participants assigned successfully.',
             [
                 'campaign_id' => $campaignId,
-                'assigned_count' => count($newParticipantIds)
+                'assigned_count' => count($createdAssignments),
+                'assignments' => $createdAssignments
             ]
         );
     }
@@ -221,7 +277,14 @@ try {
 
     if ($method === 'DELETE') {
 
-        $input = json_decode(file_get_contents('php://input'), true);
+        $input = json_decode(
+            file_get_contents('php://input'),
+            true
+        );
+
+        if (!is_array($input)) {
+            respond(400, 'error', 'Invalid JSON request.');
+        }
 
         $campaignId = isset($input['campaign_id'])
             ? (int) $input['campaign_id']
@@ -232,7 +295,11 @@ try {
             : 0;
 
         if ($campaignId <= 0 || $participantId <= 0) {
-            respond(400, 'error', 'Invalid campaign or participant ID.');
+            respond(
+                400,
+                'error',
+                'Invalid campaign or participant ID.'
+            );
         }
 
         $pdo->beginTransaction();
@@ -254,7 +321,12 @@ try {
 
         if (!$assignment) {
             $pdo->rollBack();
-            respond(404, 'error', 'Campaign assignment not found.');
+
+            respond(
+                404,
+                'error',
+                'Campaign assignment not found.'
+            );
         }
 
         $assignmentId = $assignment['id'];
@@ -293,9 +365,13 @@ try {
 
     respond(405, 'error', 'Method not allowed.');
 
+
 } catch (Throwable $e) {
 
-    if (isset($pdo) && $pdo->inTransaction()) {
+    if (
+        isset($pdo) &&
+        $pdo->inTransaction()
+    ) {
         $pdo->rollBack();
     }
 
@@ -303,5 +379,9 @@ try {
         'Campaign Participants API Error: ' . $e->getMessage()
     );
 
-    respond(500, 'error', 'Internal server error.');
+    respond(
+        500,
+        'error',
+        'Internal server error.'
+    );
 }

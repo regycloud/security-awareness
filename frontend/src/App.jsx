@@ -13,6 +13,7 @@ import Campaigns from './pages/Campaigns'
 import Participants from './pages/Participants'
 import CampaignDetails from './pages/CampaignDetails'
 import Reports from './pages/Reports'
+import Simulation from './pages/Simulation'
 
 import { getCurrentUser, logout } from './services/auth'
 import { getCampaigns } from './services/campaigns'
@@ -137,6 +138,14 @@ function AppContent() {
 
   return (
     <Routes>
+
+      {/* Public simulation route */}
+      <Route
+        path="/simulation/email"
+        element={<Simulation />}
+      />
+
+      {/* Admin login */}
       <Route
         path="/login"
         element={
@@ -148,6 +157,7 @@ function AppContent() {
         }
       />
 
+      {/* Dashboard */}
       <Route
         path="/"
         element={
@@ -160,6 +170,7 @@ function AppContent() {
         }
       />
 
+      {/* Campaigns */}
       <Route
         path="/campaigns"
         element={
@@ -174,6 +185,7 @@ function AppContent() {
         }
       />
 
+      {/* Campaign details */}
       <Route
         path="/campaigns/:id"
         element={
@@ -189,6 +201,7 @@ function AppContent() {
         }
       />
 
+      {/* Participants */}
       <Route
         path="/participants"
         element={
@@ -203,6 +216,7 @@ function AppContent() {
         }
       />
 
+      {/* Reports */}
       <Route
         path="/reports"
         element={
@@ -217,10 +231,12 @@ function AppContent() {
         }
       />
 
+      {/* Not found */}
       <Route
         path="*"
         element={<Navigate to="/" replace />}
       />
+
     </Routes>
   )
 }

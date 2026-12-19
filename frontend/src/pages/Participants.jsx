@@ -31,11 +31,14 @@ export default function Participants({
   const [isSaving, setIsSaving] = useState(false)
   const [deletingId, setDeletingId] = useState(null)
 
-  const [form, setForm] = useState({
+  const emptyForm = {
     employee_id: '',
     employee_name: '',
+    email: '',
     department: '',
-  })
+  }
+
+  const [form, setForm] = useState(emptyForm)
 
   const filteredParticipants = participants.filter((person) => {
     const keyword = search.toLowerCase()
@@ -43,19 +46,14 @@ export default function Participants({
     return (
       (person.employee_id || '').toLowerCase().includes(keyword) ||
       (person.employee_name || '').toLowerCase().includes(keyword) ||
+      (person.email || '').toLowerCase().includes(keyword) ||
       (person.department || '').toLowerCase().includes(keyword)
     )
   })
 
   const openCreateModal = () => {
     setEditingId(null)
-
-    setForm({
-      employee_id: '',
-      employee_name: '',
-      department: '',
-    })
-
+    setForm(emptyForm)
     setShowModal(true)
   }
 
@@ -63,8 +61,9 @@ export default function Participants({
     setEditingId(person.id)
 
     setForm({
-      employee_id: person.employee_id,
-      employee_name: person.employee_name,
+      employee_id: person.employee_id || '',
+      employee_name: person.employee_name || '',
+      email: person.email || '',
       department: person.department || '',
     })
 
@@ -77,15 +76,9 @@ export default function Participants({
 
     setShowModal(false)
     setEditingId(null)
-
-    setForm({
-      employee_id: '',
-      employee_name: '',
-      department: '',
-    })
+    setForm(emptyForm)
   }
 
-  // Add / Update participant
   const handleSubmit = async (e) => {
     e.preventDefault()
 
@@ -93,21 +86,40 @@ export default function Participants({
 
     const employeeId = form.employee_id.trim()
     const employeeName = form.employee_name.trim()
+    const email = form.email.trim().toLowerCase()
     const department = form.department.trim()
 
-    if (!employeeId || !employeeName) {
-      alert('Please complete the required fields.')
+    if (!employeeId || !employeeName || !email) {
+      alert('Please complete all required fields.')
       return
     }
 
-    const duplicate = participants.some(
+    const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
+
+    if (!emailRegex.test(email) || email.length > 254) {
+      alert('Please enter a valid email address.')
+      return
+    }
+
+    const duplicateEmployeeId = participants.some(
       (person) =>
         person.employee_id.toLowerCase() === employeeId.toLowerCase() &&
         String(person.id) !== String(editingId)
     )
 
-    if (duplicate) {
+    if (duplicateEmployeeId) {
       alert('Employee ID already exists.')
+      return
+    }
+
+    const duplicateEmail = participants.some(
+      (person) =>
+        (person.email || '').toLowerCase() === email &&
+        String(person.id) !== String(editingId)
+    )
+
+    if (duplicateEmail) {
+      alert('Email address already exists.')
       return
     }
 
@@ -119,6 +131,7 @@ export default function Participants({
     const participantData = {
       employee_id: employeeId,
       employee_name: employeeName,
+      email,
       department,
     }
 
@@ -126,10 +139,8 @@ export default function Participants({
       setIsSaving(true)
 
       if (editingId) {
-        // Update participant in MySQL
         await updateParticipant(editingId, participantData)
 
-        // Update frontend state after successful API response
         setParticipants((prev) =>
           prev.map((person) =>
             String(person.id) === String(editingId)
@@ -143,10 +154,8 @@ export default function Participants({
 
         alert('Employee updated successfully.')
       } else {
-        // Insert participant into MySQL
         const newParticipant = await createParticipant(participantData)
 
-        // Add returned database record to frontend state
         setParticipants((prev) => [...prev, newParticipant])
 
         alert('Employee added successfully.')
@@ -154,12 +163,8 @@ export default function Participants({
 
       setShowModal(false)
       setEditingId(null)
+      setForm(emptyForm)
 
-      setForm({
-        employee_id: '',
-        employee_name: '',
-        department: '',
-      })
     } catch (error) {
       console.error('Failed to save participant:', error)
 
@@ -168,12 +173,12 @@ export default function Participants({
         'Failed to save employee. Please try again.'
 
       alert(message)
+
     } finally {
       setIsSaving(false)
     }
   }
 
-  // Delete participant
   const handleDelete = async (id) => {
     const confirmed = window.confirm(
       'Are you sure you want to delete this employee? Their campaign assignments and tracking events will also be deleted.'
@@ -184,10 +189,8 @@ export default function Participants({
     try {
       setDeletingId(id)
 
-      // Delete participant from MySQL
       await deleteParticipant(id)
 
-      // Update frontend state after successful API response
       setParticipants((prev) =>
         prev.filter((person) => String(person.id) !== String(id))
       )
@@ -195,6 +198,7 @@ export default function Participants({
       setActiveMenu(null)
 
       alert('Employee deleted successfully.')
+
     } catch (error) {
       console.error('Failed to delete participant:', error)
 
@@ -203,6 +207,7 @@ export default function Participants({
         'Failed to delete employee. Please try again.'
 
       alert(message)
+
     } finally {
       setDeletingId(null)
     }
@@ -212,7 +217,6 @@ export default function Participants({
     <AdminLayout admin={admin} onLogout={onLogout}>
       <div className="participants-page">
 
-        {/* Header */}
         <div className="participants-heading">
           <div>
             <h1>Participants</h1>
@@ -231,7 +235,6 @@ export default function Participants({
           </button>
         </div>
 
-        {/* Summary */}
         <div className="participant-summary">
 
           <div className="participant-summary-card">
@@ -269,7 +272,6 @@ export default function Participants({
 
         </div>
 
-        {/* Employee Table */}
         <div className="participants-table-card">
 
           <div className="participants-table-header">
@@ -299,6 +301,7 @@ export default function Participants({
                 <tr>
                   <th>Employee ID</th>
                   <th>Employee Name</th>
+                  <th>Email</th>
                   <th>Department</th>
                   <th>Actions</th>
                 </tr>
@@ -315,12 +318,16 @@ export default function Participants({
                     <td>
                       <div className="participant-name-cell">
                         <div className="participant-avatar">
-                          {person.employee_name.charAt(0).toUpperCase()}
+                          {(person.employee_name || '?')
+                            .charAt(0)
+                            .toUpperCase()}
                         </div>
 
                         <span>{person.employee_name}</span>
                       </div>
                     </td>
+
+                    <td>{person.email || '-'}</td>
 
                     <td>{person.department || '-'}</td>
 
@@ -372,7 +379,7 @@ export default function Participants({
 
                 {filteredParticipants.length === 0 && (
                   <tr>
-                    <td colSpan="4" className="empty-participants">
+                    <td colSpan="5" className="empty-participants">
                       No employees found.
                     </td>
                   </tr>
@@ -384,7 +391,6 @@ export default function Participants({
 
         </div>
 
-        {/* Add / Edit Modal */}
         {showModal && (
           <div className="modal-overlay">
 
@@ -444,6 +450,25 @@ export default function Participants({
                         employee_name: e.target.value,
                       })
                     }
+                    required
+                    disabled={isSaving}
+                  />
+                </label>
+
+                <label>
+                  Corporate Email
+
+                  <input
+                    type="email"
+                    placeholder="employee@company.com"
+                    value={form.email}
+                    onChange={(e) =>
+                      setForm({
+                        ...form,
+                        email: e.target.value,
+                      })
+                    }
+                    maxLength={254}
                     required
                     disabled={isSaving}
                   />

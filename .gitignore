@@ -1,3 +1,14 @@
 .env
 .env.*
 !.env.example
+
+
+# Composer dependencies
+/vendor/
+
+# macOS metadata
+.DS_Store
+**/.DS_Store
+
+# Sensitive session files
+cookies.txt
