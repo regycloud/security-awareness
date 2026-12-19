@@ -33,6 +33,12 @@ try {
 
     $mail = createMailer();
 
+$mail->SMTPDebug = 2;
+
+$mail->Debugoutput = function ($str, $level) {
+    error_log("SMTP DEBUG [$level]: $str");
+};
+
     $mail->addAddress($recipient);
 
     $mail->isHTML(true);
