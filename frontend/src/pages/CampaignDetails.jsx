@@ -41,10 +41,6 @@ import {
 } from '../services/campaignEmailApproval'
 
 import {
-  runCampaignEmailDryRun,
-} from '../services/campaignEmailDryRun'
-
-import {
   getEmailTemplates,
   getEmailTemplate,
 } from '../services/emailTemplates'
@@ -91,11 +87,6 @@ export default function CampaignDetails({
   const [isRejecting, setIsRejecting] = useState(false)
   const [showRejectModal, setShowRejectModal] = useState(false)
   const [rejectionReason, setRejectionReason] = useState('')
-
-  // Dry-run states
-  const [isRunningDryRun, setIsRunningDryRun] = useState(false)
-  const [dryRunResult, setDryRunResult] = useState(null)
-  const [dryRunError, setDryRunError] = useState('')
 
   const campaign = campaigns.find(
     (item) => Number(item.id) === Number(id)
@@ -416,10 +407,6 @@ export default function CampaignDetails({
       setAssignedEmployees(data || [])
       updateCampaignCount(data.length)
 
-      // Previous dry-run results are no longer current
-      setDryRunResult(null)
-      setDryRunError('')
-
     } catch (error) {
       console.error('Failed to remove participant:', error)
 
@@ -438,9 +425,6 @@ export default function CampaignDetails({
     setSelectedTemplateId(templateId)
     setSubjectOverride('')
     setSelectedTemplate(null)
-
-    setDryRunResult(null)
-    setDryRunError('')
 
     if (!templateId) return
 
@@ -492,9 +476,6 @@ export default function CampaignDetails({
         rejection_reason: null,
       })
 
-      setDryRunResult(null)
-      setDryRunError('')
-
       alert(
         result.message ||
         'Email configuration saved successfully. Approval status: Pending.'
@@ -528,9 +509,6 @@ export default function CampaignDetails({
       await approveCampaignEmail(campaign.id)
 
       await loadEmailConfiguration()
-
-      setDryRunResult(null)
-      setDryRunError('')
 
       alert('Email configuration approved successfully.')
 
@@ -569,9 +547,6 @@ export default function CampaignDetails({
 
       await loadEmailConfiguration()
 
-      setDryRunResult(null)
-      setDryRunError('')
-
       alert('Email configuration rejected.')
 
     } catch (error) {
@@ -584,42 +559,6 @@ export default function CampaignDetails({
 
     } finally {
       setIsRejecting(false)
-    }
-  }
-
-  // Run email campaign dry-run
-  const handleRunDryRun = async () => {
-    if (!emailConfiguration) {
-      alert('Please save an email configuration first.')
-      return
-    }
-
-    if (approvalStatus !== 'approved') {
-      alert(
-        'Email configuration must be approved before running dry-run.'
-      )
-      return
-    }
-
-    try {
-      setIsRunningDryRun(true)
-      setDryRunResult(null)
-      setDryRunError('')
-
-      const result = await runCampaignEmailDryRun(campaign.id)
-
-      setDryRunResult(result.data || result)
-
-    } catch (error) {
-      console.error('Failed to run email dry-run:', error)
-
-      setDryRunError(
-        error.response?.data?.message ||
-        'Failed to run email dry-run.'
-      )
-
-    } finally {
-      setIsRunningDryRun(false)
     }
   }
 
@@ -654,16 +593,6 @@ export default function CampaignDetails({
   const canReviewEmail =
     Boolean(emailConfiguration) &&
     approvalStatus === 'pending'
-
-  // Dry-run response values
-  const dryRunData = dryRunResult?.data || dryRunResult
-
-  const dryRunChecks = Array.isArray(dryRunData?.checks)
-    ? dryRunData.checks
-    : []
-
-  const dryRunReady =
-    dryRunData?.ready_for_next_stage === true
 
   return (
     <AdminLayout admin={admin} onLogout={onLogout}>
@@ -871,7 +800,7 @@ export default function CampaignDetails({
 
               </div>
 
-              {/* Approval Information */}
+              {/* Approval information */}
               {emailConfiguration && (
                 <div className={`email-approval-details ${approvalStatus}`}>
 
@@ -961,157 +890,6 @@ export default function CampaignDetails({
                   its approval status to Pending. Approval does not
                   send any email.
                 </span>
-              </div>
-
-              {/* Email Campaign Dry-Run */}
-              <div className="email-dry-run-section">
-
-                <div className="dry-run-header">
-                  <div>
-                    <h4>Email Campaign Dry-Run</h4>
-                    <p>
-                      Validate campaign configuration and recipients
-                      before proceeding.
-                    </p>
-                  </div>
-
-                  <button
-                    type="button"
-                    className="primary-button"
-                    onClick={handleRunDryRun}
-                    disabled={
-                      isRunningDryRun ||
-                      !emailConfiguration ||
-                      approvalStatus !== 'approved'
-                    }
-                  >
-                    <RefreshCw
-                      size={16}
-                      className={isRunningDryRun ? 'spin' : ''}
-                    />
-
-                    {isRunningDryRun
-                      ? 'Validating...'
-                      : 'Run Dry-Run'}
-                  </button>
-                </div>
-
-                {approvalStatus !== 'approved' && (
-                  <div className="dry-run-warning">
-                    <AlertCircle size={17} />
-
-                    <span>
-                      Email configuration must be approved before
-                      running dry-run.
-                    </span>
-                  </div>
-                )}
-
-                {dryRunError && (
-                  <div className="dry-run-error">
-                    <AlertCircle size={17} />
-                    <span>{dryRunError}</span>
-                  </div>
-                )}
-
-                {dryRunResult && (
-                  <div className="dry-run-result">
-
-                    <div className="dry-run-result-header">
-                      <h4>Validation Results</h4>
-
-                      <span
-                        className={
-                          dryRunReady
-                            ? 'dry-run-status ready'
-                            : 'dry-run-status not-ready'
-                        }
-                      >
-                        {dryRunReady
-                          ? 'READY FOR NEXT STAGE'
-                          : 'NOT READY'}
-                      </span>
-                    </div>
-
-                    {dryRunChecks.length > 0 && (
-                      <div className="dry-run-checklist">
-
-                        {dryRunChecks.map((check, index) => {
-                          const passed =
-                            check.passed === true ||
-                            check.status === 'passed' ||
-                            check.status === 'success'
-
-                          return (
-                            <div
-                              className={`dry-run-check ${passed ? 'passed' : 'failed'}`}
-                              key={index}
-                            >
-                              {passed ? (
-                                <ShieldCheck size={18} />
-                              ) : (
-                                <ShieldX size={18} />
-                              )}
-
-                              <div>
-                                <strong>
-                                  {check.label ||
-                                    check.name ||
-                                    `Check ${index + 1}`}
-                                </strong>
-
-                                {check.message && (
-                                  <p>{check.message}</p>
-                                )}
-                              </div>
-
-                              <span>
-                                {passed ? 'Passed' : 'Failed'}
-                              </span>
-                            </div>
-                          )
-                        })}
-
-                      </div>
-                    )}
-
-                    <div className="dry-run-summary">
-
-                      <div>
-                        <span>Total Recipients</span>
-                        <strong>
-                          {dryRunData.total_recipients ?? '-'}
-                        </strong>
-                      </div>
-
-                      <div>
-                        <span>Valid Emails</span>
-                        <strong>
-                          {dryRunData.valid_recipients ?? '-'}
-                        </strong>
-                      </div>
-
-                      <div>
-                        <span>Invalid Emails</span>
-                        <strong>
-                          {dryRunData.invalid_recipients ?? '-'}
-                        </strong>
-                      </div>
-
-                    </div>
-
-                    <div className="dry-run-safety-note">
-                      <AlertCircle size={17} />
-
-                      <span>
-                        This is a validation-only process.
-                        No emails have been sent.
-                      </span>
-                    </div>
-
-                  </div>
-                )}
-
               </div>
             </>
           )}
@@ -1482,9 +1260,7 @@ export default function CampaignDetails({
               <div className="modal-header">
                 <div>
                   <h2>Reject Email Configuration</h2>
-                  <p>
-                    Provide a reason for rejecting this configuration.
-                  </p>
+                  <p>Provide a reason for rejecting this configuration.</p>
                 </div>
 
                 <button
