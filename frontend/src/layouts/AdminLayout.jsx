@@ -8,6 +8,7 @@ import {
   LogOut,
   Bell,
   Search,
+  FileText,
 } from 'lucide-react'
 
 import { NavLink } from 'react-router-dom'
@@ -23,6 +24,11 @@ function AdminLayout({ admin, onLogout, children }) {
       label: 'Campaigns',
       icon: Mail,
       path: '/campaigns',
+    },
+    {
+      label: 'Email Templates',
+      icon: FileText,
+      path: '/email-templates',
     },
     {
       label: 'Participants',
@@ -107,7 +113,7 @@ function AdminLayout({ admin, onLogout, children }) {
           <div className="search-box">
             <Search size={18} />
             <input placeholder="Search anything..." />
-            <span className="search-shortcut">⌘ K</span>
+            <span className="search-shortcut">Ctrl + K</span>
           </div>
 
           <div className="topbar-right">
