@@ -7,8 +7,81 @@ require_once __DIR__ . '/../middleware/auth.php';
 
 requireAdmin();
 
-function respond($statusCode, $status, $message, $data = null)
-{
+$campaignId = null;
+$adminId = $_SESSION['admin_id'] ?? null;
+
+/**
+ * Write campaign email audit log.
+ */
+function writeDryRunAudit(
+    $pdo,
+    $campaignId,
+    $adminId,
+    $eventStatus,
+    $summary,
+    $metadata = []
+) {
+    try {
+        $stmt = $pdo->prepare("
+            INSERT INTO campaign_email_audit_logs (
+                campaign_id,
+                admin_id,
+                event_type,
+                event_status,
+                event_summary,
+                event_metadata
+            ) VALUES (
+                :campaign_id,
+                :admin_id,
+                'dry_run',
+                :event_status,
+                :event_summary,
+                :event_metadata
+            )
+        ");
+
+        $stmt->execute([
+            ':campaign_id' => $campaignId,
+            ':admin_id' => $adminId,
+            ':event_status' => $eventStatus,
+            ':event_summary' => $summary,
+            ':event_metadata' => json_encode(
+                $metadata,
+                JSON_UNESCAPED_UNICODE
+            )
+        ]);
+
+    } catch (Throwable $e) {
+        error_log(
+            'Campaign Email Audit Log Error: ' . $e->getMessage()
+        );
+    }
+}
+
+/**
+ * JSON response helper.
+ */
+function respond(
+    $statusCode,
+    $status,
+    $message,
+    $data = null,
+    $auditStatus = null,
+    $auditMetadata = []
+) {
+    global $pdo, $campaignId, $adminId;
+
+    if ($auditStatus !== null) {
+        writeDryRunAudit(
+            $pdo,
+            $campaignId,
+            $adminId,
+            $auditStatus,
+            $message,
+            $auditMetadata
+        );
+    }
+
     http_response_code($statusCode);
 
     echo json_encode([
@@ -20,10 +93,15 @@ function respond($statusCode, $status, $message, $data = null)
     exit;
 }
 
+// Only allow POST
 if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
     header('Allow: POST');
 
-    respond(405, 'error', 'Method not allowed.');
+    respond(
+        405,
+        'error',
+        'Method not allowed.'
+    );
 }
 
 try {
@@ -34,13 +112,25 @@ try {
     );
 
     if (!is_array($input)) {
-        respond(400, 'error', 'Invalid JSON request.');
+        respond(
+            400,
+            'error',
+            'Invalid JSON request.',
+            null,
+            'failed'
+        );
     }
 
     $campaignId = (int) ($input['campaign_id'] ?? 0);
 
     if ($campaignId <= 0) {
-        respond(422, 'error', 'Invalid campaign ID.');
+        respond(
+            422,
+            'error',
+            'Invalid campaign ID.',
+            null,
+            'failed'
+        );
     }
 
     // Get campaign information
@@ -61,10 +151,16 @@ try {
     $campaign = $stmt->fetch(PDO::FETCH_ASSOC);
 
     if (!$campaign) {
-        respond(404, 'error', 'Campaign not found.');
+        respond(
+            404,
+            'error',
+            'Campaign not found.',
+            null,
+            'blocked'
+        );
     }
 
-    // Get approved email configuration
+    // Get email configuration
     $stmt = $pdo->prepare("
         SELECT
             ces.id,
@@ -90,7 +186,9 @@ try {
         respond(
             422,
             'error',
-            'Campaign email configuration has not been created.'
+            'Campaign email configuration has not been created.',
+            null,
+            'blocked'
         );
     }
 
@@ -98,7 +196,9 @@ try {
         respond(
             422,
             'error',
-            'Email configuration must be approved before dry-run.'
+            'Email configuration must be approved before dry-run.',
+            null,
+            'blocked'
         );
     }
 
@@ -106,11 +206,13 @@ try {
         respond(
             422,
             'error',
-            'Email template is no longer active.'
+            'Email template is no longer active.',
+            null,
+            'blocked'
         );
     }
 
-    // Get assigned participant email addresses
+    // Get assigned participants
     $stmt = $pdo->prepare("
         SELECT
             p.id,
@@ -132,7 +234,12 @@ try {
         respond(
             422,
             'error',
-            'No participants assigned to this campaign.'
+            'No participants assigned to this campaign.',
+            null,
+            'blocked',
+            [
+                'total_recipients' => 0
+            ]
         );
     }
 
@@ -140,16 +247,25 @@ try {
         respond(
             422,
             'error',
-            'Campaign exceeds the maximum recipient limit of 50.'
+            'Campaign exceeds the maximum recipient limit of 50.',
+            null,
+            'blocked',
+            [
+                'total_recipients' => $totalRecipients,
+                'maximum_allowed' => 50
+            ]
         );
     }
 
+    // Validate recipient email addresses
     $validRecipients = 0;
     $invalidRecipients = 0;
 
     foreach ($recipients as $recipient) {
 
-        $email = trim((string) ($recipient['email'] ?? ''));
+        $email = trim(
+            (string) ($recipient['email'] ?? '')
+        );
 
         if (
             $email !== '' &&
@@ -161,13 +277,16 @@ try {
         }
     }
 
-    $effectiveSubject =
-        trim((string) ($configuration['subject_override'] ?? ''));
+    // Effective email subject
+    $effectiveSubject = trim(
+        (string) ($configuration['subject_override'] ?? '')
+    );
 
     if ($effectiveSubject === '') {
         $effectiveSubject = $configuration['subject'];
     }
 
+    // Validation checks
     $checks = [
         [
             'name' => 'Campaign exists',
@@ -198,9 +317,32 @@ try {
     $ready = (
         $totalRecipients > 0 &&
         $validRecipients === $totalRecipients &&
-        $invalidRecipients === 0
+        $invalidRecipients === 0 &&
+        $totalRecipients <= 50
     );
 
+    // Audit metadata - no personal recipient information
+    $auditMetadata = [
+        'total_recipients' => $totalRecipients,
+        'valid_recipients' => $validRecipients,
+        'invalid_recipients' => $invalidRecipients,
+        'maximum_allowed' => 50,
+        'ready_for_next_stage' => $ready,
+        'email_sent' => false
+    ];
+
+    writeDryRunAudit(
+        $pdo,
+        $campaignId,
+        $adminId,
+        $ready ? 'success' : 'blocked',
+        $ready
+            ? 'Dry-run completed successfully.'
+            : 'Dry-run completed but validation requirements were not met.',
+        $auditMetadata
+    );
+
+    // Response
     respond(
         200,
         'success',
@@ -235,6 +377,17 @@ try {
 
     error_log(
         'Campaign Email Dry Run Error: ' . $e->getMessage()
+    );
+
+    writeDryRunAudit(
+        $pdo,
+        $campaignId,
+        $adminId,
+        'failed',
+        'An internal error occurred during dry-run.',
+        [
+            'error' => 'Internal server error'
+        ]
     );
 
     respond(
