@@ -44,6 +44,8 @@ try {
                 ces.subject_override,
                 ces.approval_status,
                 ces.approved_at,
+                ces.approved_by,
+                ces.rejection_reason,
                 et.template_name,
                 et.subject AS template_subject,
                 et.body_html,
@@ -137,14 +139,18 @@ try {
                 template_id,
                 subject_override,
                 approval_status,
-                approved_at
+                approved_at,
+                approved_by,
+                rejection_reason
             )
-            VALUES (?, ?, ?, 'pending', NULL)
+            VALUES (?, ?, ?, 'pending', NULL, NULL, NULL)
             ON DUPLICATE KEY UPDATE
                 template_id = VALUES(template_id),
                 subject_override = VALUES(subject_override),
                 approval_status = 'pending',
-                approved_at = NULL
+                approved_at = NULL,
+                approved_by = NULL,
+                rejection_reason = NULL
         ");
 
         $stmt->execute([
@@ -160,7 +166,10 @@ try {
                 'campaign_id' => $campaignId,
                 'template_id' => $templateId,
                 'subject_override' => $subjectOverride,
-                'approval_status' => 'pending'
+                'approval_status' => 'pending',
+                'approved_at' => null,
+                'approved_by' => null,
+                'rejection_reason' => null
             ]
         ]);
     }
