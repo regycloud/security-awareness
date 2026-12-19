@@ -9,12 +9,18 @@ import {
   Bell,
   Search,
   FileText,
+  ClipboardList,
 } from 'lucide-react'
 
 import { NavLink } from 'react-router-dom'
 
 function AdminLayout({ admin, onLogout, children }) {
   const menuItems = [
+    {
+  label: 'Audit Logs',
+  icon: ClipboardList,
+  path: '/audit-logs',
+},
     {
       label: 'Overview',
       icon: LayoutDashboard,

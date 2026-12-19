@@ -15,6 +15,7 @@ import CampaignDetails from './pages/CampaignDetails'
 import Reports from './pages/Reports'
 import Simulation from './pages/Simulation'
 import EmailTemplates from './pages/EmailTemplates'
+import AuditLogs from './pages/AuditLogs'
 
 import { getCurrentUser, logout } from './services/auth'
 import { getCampaigns } from './services/campaigns'
@@ -240,6 +241,20 @@ function AppContent() {
             <EmailTemplates
               admin={admin}
               onLogout={handleLogout}
+            />
+          </ProtectedRoute>
+        }
+      />
+
+      {/* Audit Logs */}
+      <Route
+        path="/audit-logs"
+        element={
+          <ProtectedRoute admin={admin}>
+            <AuditLogs
+              admin={admin}
+              onLogout={handleLogout}
+              campaigns={campaigns}
             />
           </ProtectedRoute>
         }
