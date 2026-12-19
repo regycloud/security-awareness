@@ -13,6 +13,10 @@ import {
   Check,
   ExternalLink,
   RefreshCw,
+  Mail,
+  Eye,
+  Save,
+  AlertCircle,
 } from 'lucide-react'
 
 import AdminLayout from '../layouts/AdminLayout'
@@ -23,6 +27,16 @@ import {
   removeCampaignParticipant,
   regenerateTrackingToken,
 } from '../services/campaignParticipants'
+
+import {
+  getCampaignEmailSettings,
+  saveCampaignEmailSettings,
+} from '../services/campaignEmailSettings'
+
+import {
+  getEmailTemplates,
+  getEmailTemplate,
+} from '../services/emailTemplates'
 
 import './CampaignDetails.css'
 
@@ -47,10 +61,19 @@ export default function CampaignDetails({
   const [deletingId, setDeletingId] = useState(null)
   const [regeneratingId, setRegeneratingId] = useState(null)
 
-  // Temporary raw tracking tokens
   const [trackingTokens, setTrackingTokens] = useState({})
-
   const [copiedId, setCopiedId] = useState(null)
+
+  // Email configuration states
+  const [emailTemplates, setEmailTemplates] = useState([])
+  const [emailConfiguration, setEmailConfiguration] = useState(null)
+  const [selectedTemplateId, setSelectedTemplateId] = useState('')
+  const [selectedTemplate, setSelectedTemplate] = useState(null)
+  const [subjectOverride, setSubjectOverride] = useState('')
+
+  const [isLoadingEmail, setIsLoadingEmail] = useState(true)
+  const [isSavingEmail, setIsSavingEmail] = useState(false)
+  const [isPreviewOpen, setIsPreviewOpen] = useState(false)
 
   const campaign = campaigns.find(
     (item) => Number(item.id) === Number(id)
@@ -80,9 +103,58 @@ export default function CampaignDetails({
     }
   }
 
+  // Load email templates and configuration
+  const loadEmailConfiguration = async () => {
+    if (!campaign) return
+
+    try {
+      setIsLoadingEmail(true)
+
+      const [templates, configuration] = await Promise.all([
+        getEmailTemplates(),
+        getCampaignEmailSettings(campaign.id),
+      ])
+
+      const activeTemplates = (templates || []).filter(
+        (template) => template.status === 'active'
+      )
+
+      setEmailTemplates(activeTemplates)
+      setEmailConfiguration(configuration)
+
+      if (configuration) {
+        setSelectedTemplateId(String(configuration.template_id))
+        setSubjectOverride(configuration.subject_override || '')
+
+        const detail = await getEmailTemplate(
+          configuration.template_id
+        )
+
+        setSelectedTemplate(detail)
+
+      } else {
+        setSelectedTemplateId('')
+        setSubjectOverride('')
+        setSelectedTemplate(null)
+      }
+
+    } catch (error) {
+      console.error('Failed to load email configuration:', error)
+
+      alert(
+        error.response?.data?.message ||
+        'Failed to load email configuration.'
+      )
+
+    } finally {
+      setIsLoadingEmail(false)
+    }
+  }
+
   useEffect(() => {
     if (campaign) {
       loadAssignedParticipants()
+      loadEmailConfiguration()
     }
   }, [campaign?.id])
 
@@ -156,7 +228,6 @@ export default function CampaignDetails({
         selectedIds
       )
 
-      // Capture newly generated tokens
       const newAssignments = result.data?.assignments || []
       const newTokens = {}
 
@@ -336,6 +407,70 @@ export default function CampaignDetails({
     }
   }
 
+  // Handle template selection
+  const handleTemplateChange = async (templateId) => {
+    setSelectedTemplateId(templateId)
+    setSubjectOverride('')
+    setSelectedTemplate(null)
+
+    if (!templateId) return
+
+    try {
+      const detail = await getEmailTemplate(templateId)
+      setSelectedTemplate(detail)
+
+    } catch (error) {
+      console.error('Failed to load selected template:', error)
+
+      alert(
+        error.response?.data?.message ||
+        'Failed to load selected email template.'
+      )
+    }
+  }
+
+  // Save email configuration
+  const handleSaveEmailConfiguration = async () => {
+    if (!selectedTemplateId || !selectedTemplate) {
+      alert('Please select an active email template.')
+      return
+    }
+
+    try {
+      setIsSavingEmail(true)
+
+      const result = await saveCampaignEmailSettings({
+        campaign_id: Number(campaign.id),
+        template_id: Number(selectedTemplateId),
+        subject_override: subjectOverride.trim(),
+      })
+
+      setEmailConfiguration({
+        ...emailConfiguration,
+        campaign_id: Number(campaign.id),
+        template_id: Number(selectedTemplateId),
+        subject_override: subjectOverride.trim(),
+        approval_status: 'pending',
+      })
+
+      alert(
+        result.message ||
+        'Email configuration saved successfully. Approval status: Pending.'
+      )
+
+    } catch (error) {
+      console.error('Failed to save email configuration:', error)
+
+      alert(
+        error.response?.data?.message ||
+        'Failed to save email configuration.'
+      )
+
+    } finally {
+      setIsSavingEmail(false)
+    }
+  }
+
   // Campaign not found
   if (!campaign) {
     return (
@@ -355,6 +490,14 @@ export default function CampaignDetails({
   }
 
   const campaignStatus = campaign.status || 'Draft'
+
+  const emailSubject =
+    subjectOverride.trim() ||
+    selectedTemplate?.subject ||
+    ''
+
+  const approvalStatus =
+    emailConfiguration?.approval_status || 'pending'
 
   return (
     <AdminLayout admin={admin} onLogout={onLogout}>
@@ -427,6 +570,154 @@ export default function CampaignDetails({
               <strong>{assignedIds.length} / 50</strong>
             </div>
           </div>
+
+        </div>
+
+        {/* Email Configuration */}
+        <div className="email-configuration-card">
+
+          <div className="email-configuration-header">
+            <div className="email-configuration-title">
+              <div className="email-configuration-icon">
+                <Mail size={21} />
+              </div>
+
+              <div>
+                <h3>Email Configuration</h3>
+                <p>
+                  Configure the email template for this campaign.
+                </p>
+              </div>
+            </div>
+
+            <span
+              className={`approval-badge ${approvalStatus}`}
+            >
+              {approvalStatus.toUpperCase()}
+            </span>
+          </div>
+
+          {isLoadingEmail ? (
+            <div className="email-loading">
+              Loading email configuration...
+            </div>
+          ) : (
+            <>
+              <div className="email-configuration-form">
+
+                <label>
+                  Email Template
+
+                  <select
+                    value={selectedTemplateId}
+                    onChange={(e) =>
+                      handleTemplateChange(e.target.value)
+                    }
+                  >
+                    <option value="">
+                      Select an active email template
+                    </option>
+
+                    {emailTemplates.map((template) => (
+                      <option
+                        key={template.id}
+                        value={template.id}
+                      >
+                        {template.template_name}
+                      </option>
+                    ))}
+                  </select>
+
+                  {emailTemplates.length === 0 && (
+                    <small>
+                      No active email templates available.
+                      Activate a template first.
+                    </small>
+                  )}
+                </label>
+
+                <label>
+                  Email Subject
+
+                  <input
+                    type="text"
+                    placeholder="Use template subject or enter an override"
+                    value={subjectOverride}
+                    onChange={(e) =>
+                      setSubjectOverride(e.target.value)
+                    }
+                    maxLength={255}
+                    disabled={!selectedTemplate}
+                  />
+
+                  <small>
+                    Leave empty to use the original template subject.
+                  </small>
+                </label>
+
+                {selectedTemplate && (
+                  <div className="selected-template-info">
+                    <div>
+                      <span>Selected template</span>
+                      <strong>
+                        {selectedTemplate.template_name}
+                      </strong>
+                    </div>
+
+                    <div>
+                      <span>Template status</span>
+                      <strong className="template-active-label">
+                        Active
+                      </strong>
+                    </div>
+
+                    <div>
+                      <span>Effective subject</span>
+                      <strong>{emailSubject || '-'}</strong>
+                    </div>
+                  </div>
+                )}
+
+              </div>
+
+              <div className="email-configuration-actions">
+
+                <button
+                  type="button"
+                  className="secondary-button"
+                  onClick={() => setIsPreviewOpen(true)}
+                  disabled={!selectedTemplate?.body_html}
+                >
+                  <Eye size={16} />
+                  Preview Email
+                </button>
+
+                <button
+                  type="button"
+                  className="primary-button"
+                  onClick={handleSaveEmailConfiguration}
+                  disabled={!selectedTemplate || isSavingEmail}
+                >
+                  <Save size={16} />
+
+                  {isSavingEmail
+                    ? 'Saving...'
+                    : 'Save Configuration'}
+                </button>
+
+              </div>
+
+              <div className="email-approval-note">
+                <AlertCircle size={17} />
+
+                <span>
+                  Saving or changing the email configuration resets
+                  its approval status to Pending. No email will be
+                  sent by saving this configuration.
+                </span>
+              </div>
+            </>
+          )}
 
         </div>
 
@@ -724,6 +1015,52 @@ export default function CampaignDetails({
                   {isSaving ? 'Assigning...' : 'Assign Selected'}
                 </button>
 
+              </div>
+
+            </div>
+          </div>
+        )}
+
+        {/* Email Preview Modal */}
+        {isPreviewOpen && selectedTemplate && (
+          <div
+            className="modal-overlay"
+            onClick={() => setIsPreviewOpen(false)}
+          >
+            <div
+              className="email-preview-modal"
+              onClick={(e) => e.stopPropagation()}
+            >
+
+              <div className="modal-header">
+                <div>
+                  <h2>Email Preview</h2>
+                  <p>{emailSubject}</p>
+                </div>
+
+                <button
+                  className="icon-button"
+                  onClick={() => setIsPreviewOpen(false)}
+                >
+                  <X size={20} />
+                </button>
+              </div>
+
+              <div className="email-preview-content">
+                <iframe
+                  title="Email template preview"
+                  sandbox=""
+                  srcDoc={selectedTemplate.body_html || ''}
+                />
+              </div>
+
+              <div className="modal-actions">
+                <button
+                  className="secondary-button"
+                  onClick={() => setIsPreviewOpen(false)}
+                >
+                  Close Preview
+                </button>
               </div>
 
             </div>

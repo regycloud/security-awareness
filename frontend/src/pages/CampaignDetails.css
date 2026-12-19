@@ -271,3 +271,242 @@
     flex-direction: column;
   }
 }
+
+
+/* Email Configuration */
+
+.email-configuration-card {
+  background: white;
+  border: 1px solid #edf0f5;
+  border-radius: 12px;
+  overflow: hidden;
+}
+
+.email-configuration-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 15px;
+  padding: 22px;
+  border-bottom: 1px solid #f1f5f9;
+}
+
+.email-configuration-title {
+  display: flex;
+  align-items: center;
+  gap: 13px;
+}
+
+.email-configuration-icon {
+  width: 42px;
+  height: 42px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: #eff6ff;
+  color: #2563eb;
+  border-radius: 10px;
+}
+
+.email-configuration-title h3 {
+  margin: 0 0 6px;
+  color: #172033;
+  font-size: 15px;
+}
+
+.email-configuration-title p {
+  margin: 0;
+  color: #94a3b8;
+  font-size: 12px;
+}
+
+.approval-badge {
+  padding: 7px 12px;
+  border-radius: 20px;
+  font-size: 10px;
+  font-weight: 700;
+}
+
+.approval-badge.pending {
+  background: #fff7ed;
+  color: #c2410c;
+}
+
+.approval-badge.approved {
+  background: #f0fdf4;
+  color: #15803d;
+}
+
+.approval-badge.rejected {
+  background: #fef2f2;
+  color: #dc2626;
+}
+
+.email-loading {
+  padding: 35px;
+  text-align: center;
+  color: #94a3b8;
+  font-size: 13px;
+}
+
+.email-configuration-form {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+  padding: 22px;
+}
+
+.email-configuration-form label {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+  color: #334155;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.email-configuration-form input,
+.email-configuration-form select {
+  width: 100%;
+  box-sizing: border-box;
+  padding: 12px 13px;
+  border: 1px solid #e2e8f0;
+  border-radius: 8px;
+  outline: none;
+  background: white;
+  color: #334155;
+  font-size: 12px;
+}
+
+.email-configuration-form input:focus,
+.email-configuration-form select:focus {
+  border-color: #3b82f6;
+}
+
+.email-configuration-form input:disabled {
+  background: #f8fafc;
+  cursor: not-allowed;
+}
+
+.email-configuration-form small {
+  color: #94a3b8;
+  font-size: 10px;
+  font-weight: 400;
+}
+
+.selected-template-info {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 15px;
+  padding: 17px;
+  background: #f8fafc;
+  border: 1px solid #edf0f5;
+  border-radius: 9px;
+}
+
+.selected-template-info div {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  min-width: 0;
+}
+
+.selected-template-info span {
+  color: #94a3b8;
+  font-size: 10px;
+}
+
+.selected-template-info strong {
+  color: #334155;
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+
+.selected-template-info .template-active-label {
+  color: #16a34a;
+}
+
+.email-configuration-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 10px;
+  padding: 0 22px 22px;
+}
+
+.email-configuration-actions button {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.email-approval-note {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  margin: 0 22px 22px;
+  padding: 13px;
+  background: #fffbeb;
+  border: 1px solid #fde68a;
+  border-radius: 8px;
+  color: #92400e;
+  font-size: 11px;
+  line-height: 1.6;
+}
+
+.email-approval-note svg {
+  flex-shrink: 0;
+  margin-top: 1px;
+}
+
+.email-preview-modal {
+  background: white;
+  width: 100%;
+  max-width: 850px;
+  height: 85vh;
+  max-height: 850px;
+  display: flex;
+  flex-direction: column;
+  border-radius: 14px;
+  padding: 22px;
+  box-shadow: 0 20px 60px rgba(0, 0, 0, 0.15);
+}
+
+.email-preview-content {
+  flex: 1;
+  min-height: 0;
+  margin: 15px 0;
+  border: 1px solid #e2e8f0;
+  border-radius: 8px;
+  overflow: hidden;
+}
+
+.email-preview-content iframe {
+  width: 100%;
+  height: 100%;
+  border: none;
+  background: #f8fafc;
+}
+
+@media (max-width: 768px) {
+  .email-configuration-header {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+
+  .selected-template-info {
+    grid-template-columns: 1fr;
+  }
+
+  .email-configuration-actions {
+    flex-direction: column;
+  }
+
+  .email-configuration-actions button {
+    justify-content: center;
+  }
+
+  .email-preview-modal {
+    height: 90vh;
+    padding: 15px;
+  }
+}
