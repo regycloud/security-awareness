@@ -88,8 +88,27 @@ try {
     }
 
     // Recipient is restricted to the authenticated SMTP mailbox.
-    $mailConfig = require __DIR__ . '/../config/mailer.php';
-    $recipient = $mailConfig['username'];
+    $allowedRecipients = [
+
+    'regy@pgas-international.com',
+
+    'regy888@gmail.com'
+
+];
+
+$recipient = trim((string) ($input['recipient'] ?? ''));
+
+if (!in_array($recipient, $allowedRecipients, true)) {
+
+    respond(403, [
+
+        'status' => 'error',
+
+        'message' => 'Recipient is not allowed for diagnostic testing.'
+
+    ]);
+
+}
 
     $mail = createMailer();
 
