@@ -8,7 +8,9 @@ require_once __DIR__ . '/../config/mailer_service.php';
 function respond($statusCode, $data)
 {
     http_response_code($statusCode);
+
     echo json_encode($data);
+
     exit;
 }
 
@@ -18,7 +20,7 @@ if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
 
     respond(405, [
         'status' => 'error',
-        'message' => 'Method not allowed'
+        'message' => 'Method not allowed.'
     ]);
 }
 
@@ -26,17 +28,16 @@ if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
 requireAdmin();
 
 try {
+
     $config = require __DIR__ . '/../config/mailer.php';
 
-    // Test recipient is restricted to the authenticated SMTP mailbox.
+    // Restrict test recipient to authenticated SMTP mailbox.
     $recipient = $config['username'];
 
     $mail = createMailer();
-};
-
-    $mail->addAddress($recipient);
 
     $mail->isHTML(true);
+
     $mail->Subject = 'SecureTrack - SMTP Connection Test';
 
     $mail->Body = '
@@ -56,17 +57,22 @@ try {
         Your SMTP configuration is working correctly.
     ';
 
+    $mail->addAddress($recipient);
+
     $mail->send();
 
     respond(200, [
         'status' => 'success',
-        'message' => 'Test email sent successfully.',
-        'recipient' => $recipient
+        'message' => 'Test email accepted by SMTP server.',
+        'recipient' => $recipient,
+        'message_id' => $mail->getLastMessageID()
     ]);
 
 } catch (Throwable $e) {
 
-    error_log('SMTP test error: ' . $e->getMessage());
+    error_log(
+        'SMTP test error: ' . $e->getMessage()
+    );
 
     respond(500, [
         'status' => 'error',
