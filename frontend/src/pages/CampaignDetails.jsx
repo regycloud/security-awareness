@@ -45,6 +45,10 @@ import {
 } from '../services/campaignEmailDryRun'
 
 import {
+  sendCampaignEmails,
+} from '../services/campaignEmailSend'
+
+import {
   getEmailTemplates,
   getEmailTemplate,
 } from '../services/emailTemplates'
@@ -96,6 +100,19 @@ export default function CampaignDetails({
   const [isRunningDryRun, setIsRunningDryRun] = useState(false)
   const [dryRunResult, setDryRunResult] = useState(null)
   const [dryRunError, setDryRunError] = useState('')
+
+  // Campaign email sending states
+const [isSendingCampaign, setIsSendingCampaign] = useState(false)
+
+const [sendProgress, setSendProgress] = useState({
+  sent: 0,
+  failed: 0,
+  processed: 0,
+  remaining: 0,
+})
+
+const [sendResult, setSendResult] = useState(null)
+const [sendError, setSendError] = useState('')
 
   const campaign = campaigns.find(
     (item) => Number(item.id) === Number(id)
@@ -623,6 +640,75 @@ export default function CampaignDetails({
     }
   }
 
+  // Send campaign emails
+const handleSendCampaign = async () => {
+  if (!dryRunReady) {
+    alert('Please complete a successful dry-run first.')
+    return
+  }
+
+  if (approvalStatus !== 'approved') {
+    alert('Email configuration must be approved.')
+    return
+  }
+
+  if (String(campaign.status).toLowerCase() !== 'active') {
+    alert('Campaign must be active before sending.')
+    return
+  }
+
+  const totalRecipients =
+    dryRunData?.recipient_summary?.total ?? 0
+
+  const confirmed = window.confirm(
+    `You are about to send campaign emails to ${totalRecipients} recipients.\n\n` +
+    'This action will send real emails to the assigned participants.\n\n' +
+    'Do you want to continue?'
+  )
+
+  if (!confirmed) return
+
+  try {
+    setIsSendingCampaign(true)
+    setSendError('')
+    setSendResult(null)
+
+    setSendProgress({
+      sent: 0,
+      failed: 0,
+      processed: 0,
+      remaining: totalRecipients,
+    })
+
+    const result = await sendCampaignEmails(
+      campaign.id,
+      (progress) => {
+        setSendProgress(progress)
+      }
+    )
+
+    setSendResult(result)
+
+    alert(
+      `Campaign email processing completed.\n\n` +
+      `Sent: ${result.sent}\n` +
+      `Failed: ${result.failed}`
+    )
+
+  } catch (error) {
+    console.error('Campaign email sending error:', error)
+
+    setSendError(
+      error.response?.data?.message ||
+      error.message ||
+      'Campaign email sending failed.'
+    )
+
+  } finally {
+    setIsSendingCampaign(false)
+  }
+}
+
   // Campaign not found
   if (!campaign) {
     return (
@@ -1031,6 +1117,106 @@ export default function CampaignDetails({
                           ? 'READY FOR NEXT STAGE'
                           : 'NOT READY'}
                       </span>
+                      <div className="campaign-delivery-section">
+
+  <div className="campaign-delivery-header">
+    <div>
+      <h4>Campaign Email Delivery</h4>
+      <p>
+        Send the approved security awareness campaign
+        to assigned participants.
+      </p>
+    </div>
+
+    <button
+      type="button"
+      className="primary-button"
+      onClick={handleSendCampaign}
+      disabled={
+        isSendingCampaign ||
+        !dryRunReady ||
+        approvalStatus !== 'approved' ||
+        String(campaign.status).toLowerCase() !== 'active'
+      }
+    >
+      <Mail size={16} />
+
+      {isSendingCampaign
+        ? 'Sending Campaign...'
+        : 'Send Campaign'}
+    </button>
+  </div>
+
+  {isSendingCampaign && (
+    <div className="campaign-send-progress">
+
+      <div className="send-progress-item">
+        <span>Processed</span>
+        <strong>{sendProgress.processed}</strong>
+      </div>
+
+      <div className="send-progress-item">
+        <span>Sent</span>
+        <strong>{sendProgress.sent}</strong>
+      </div>
+
+      <div className="send-progress-item">
+        <span>Failed</span>
+        <strong>{sendProgress.failed}</strong>
+      </div>
+
+      <div className="send-progress-item">
+        <span>Remaining</span>
+        <strong>{sendProgress.remaining}</strong>
+      </div>
+
+    </div>
+  )}
+
+  {sendError && (
+    <div className="dry-run-error">
+      <AlertCircle size={17} />
+      <span>{sendError}</span>
+    </div>
+  )}
+
+  {sendResult && (
+    <div className="campaign-send-result">
+
+      <h4>Delivery Summary</h4>
+
+      <div className="dry-run-summary">
+
+        <div>
+          <span>Processed</span>
+          <strong>{sendResult.processed}</strong>
+        </div>
+
+        <div>
+          <span>Successfully Sent</span>
+          <strong>{sendResult.sent}</strong>
+        </div>
+
+        <div>
+          <span>Failed</span>
+          <strong>{sendResult.failed}</strong>
+        </div>
+
+      </div>
+
+      <div className="dry-run-safety-note">
+        <AlertCircle size={17} />
+
+        <span>
+          Delivery results are recorded in the database.
+          Failed deliveries require manual review.
+        </span>
+      </div>
+
+    </div>
+  )}
+
+</div>
                     </div>
 
                     {dryRunChecks.length > 0 && (
@@ -1080,21 +1266,21 @@ export default function CampaignDetails({
                       <div>
                         <span>Total Recipients</span>
                         <strong>
-                          {dryRunData.total_recipients ?? '-'}
+                          {dryRunData.recipient_summary?.total ?? '-'}
                         </strong>
                       </div>
 
                       <div>
                         <span>Valid Emails</span>
                         <strong>
-                          {dryRunData.valid_recipients ?? '-'}
+                          {dryRunData.recipient_summary?.valid ?? '-'}
                         </strong>
                       </div>
 
                       <div>
                         <span>Invalid Emails</span>
                         <strong>
-                          {dryRunData.invalid_recipients ?? '-'}
+                          {dryRunData.recipient_summary?.invalid ?? '-'}
                         </strong>
                       </div>
 
