@@ -72,6 +72,16 @@ function createSimulationEmailBody($html, $trackingUrl)
         'UTF-8'
     );
 
+    // Replace URL placeholder in the email template
+    if (strpos($html, '{{SIMULATION_URL}}') !== false) {
+        return str_replace(
+            '{{SIMULATION_URL}}',
+            $safeUrl,
+            $html
+        );
+    }
+
+    // Fallback CTA if template has no URL placeholder
     $cta = '
         <table width="100%" cellpadding="0" cellspacing="0"
             border="0" style="margin:25px 0;">
@@ -88,7 +98,7 @@ function createSimulationEmailBody($html, $trackingUrl)
                             font-weight:bold;
                             border-radius:6px;
                         ">
-                        Review Security Awareness
+                        PEMBARUAN DATA PEKERJA
                     </a>
                 </td>
             </tr>
