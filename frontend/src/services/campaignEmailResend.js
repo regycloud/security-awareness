@@ -19,6 +19,7 @@ export const resendCampaignEmails = async (
   let totalProcessed = 0
   let totalRecipients = 0
   let batchCount = 0
+  let totalUnknown = 0
   let hasMore = true
   let finalStatus = 'processing'
 
@@ -50,6 +51,7 @@ export const resendCampaignEmails = async (
 
     totalSent += Number(data.sent || 0)
     totalFailed += Number(data.failed || 0)
+    totalUnknown += Number(data.unknown || 0)
     totalProcessed += Number(data.processed || 0)
 
     totalRecipients = Number(
@@ -82,6 +84,7 @@ export const resendCampaignEmails = async (
     jobId,
     sent: totalSent,
     failed: totalFailed,
+    unknown: totalUnknown,
     processed: totalProcessed,
     totalRecipients,
     jobStatus: finalStatus,

@@ -344,6 +344,34 @@ function processResendBatch(
           AND item_status = 'processing'
     ");
 
+    $updateAttemptUnknown = $pdo->prepare("
+    UPDATE campaign_email_delivery_attempts
+    SET
+        delivery_status = 'unknown',
+        error_message = ?
+    WHERE id = ?
+      AND delivery_status = 'processing'
+");
+
+$updateDeliveryUnknown = $pdo->prepare("
+    UPDATE campaign_email_deliveries
+    SET
+        delivery_status = 'unknown',
+        error_message = ?
+    WHERE id = ?
+      AND delivery_status = 'processing'
+");
+
+$updateItemUnknown = $pdo->prepare("
+    UPDATE campaign_email_resend_job_items
+    SET
+        item_status = 'unknown',
+        processed_at = NOW(),
+        error_message = ?
+    WHERE id = ?
+      AND item_status = 'processing'
+");
+
     /*
     |--------------------------------------------------------------------------
     | 3. Send Emails
@@ -351,7 +379,8 @@ function processResendBatch(
     */
 
     $sentCount = 0;
-    $failedCount = 0;
+$failedCount = 0;
+$unknownCount = 0;
 
     foreach ($claimedBatch as $item) {
 
@@ -438,16 +467,48 @@ function processResendBatch(
 
             if ($mailAccepted) {
 
-                error_log(
-                    'Manual review required. SMTP accepted message, '
-                    . 'but resend status persistence failed. Delivery ID: '
-                    . $item['delivery_id']
-                );
+    $unknownMessage =
+        'SMTP accepted the message, but database confirmation failed. Manual review required.';
 
-                $failedCount++;
+    try {
 
-                continue;
-            }
+        $pdo->beginTransaction();
+
+        $updateAttemptUnknown->execute([
+            $unknownMessage,
+            $item['attempt_id']
+        ]);
+
+        $updateDeliveryUnknown->execute([
+            $unknownMessage,
+            $item['delivery_id']
+        ]);
+
+        $updateItemUnknown->execute([
+            $unknownMessage,
+            $item['item_id']
+        ]);
+
+        $pdo->commit();
+
+        $unknownCount++;
+
+    } catch (Throwable $dbError) {
+
+        if ($pdo->inTransaction()) {
+            $pdo->rollBack();
+        }
+
+        error_log(
+            'Failed to record unknown resend status. Delivery ID: '
+            . $item['delivery_id']
+            . '. Error: '
+            . $dbError->getMessage()
+        );
+    }
+
+    continue;
+}
 
             $failureMessage = 'Delivery failed. Manual review required.';
 
@@ -489,78 +550,88 @@ function processResendBatch(
     }
 
     /*
-    |--------------------------------------------------------------------------
-    | 4. Update Job Summary
-    |--------------------------------------------------------------------------
-    */
+|--------------------------------------------------------------------------
+| 4. Update Job Summary
+|--------------------------------------------------------------------------
+*/
 
-    $stmt = $pdo->prepare("
-        SELECT
-            SUM(item_status = 'pending') AS pending_count,
-            SUM(item_status = 'processing') AS processing_count
-        FROM campaign_email_resend_job_items
-        WHERE job_id = ?
-    ");
+$stmt = $pdo->prepare("
+    SELECT
+        SUM(item_status = 'pending') AS pending_count,
+        SUM(item_status = 'processing') AS processing_count,
+        SUM(item_status = 'unknown') AS unknown_count
+    FROM campaign_email_resend_job_items
+    WHERE job_id = ?
+");
 
-    $stmt->execute([$jobId]);
+$stmt->execute([$jobId]);
 
-    $counts = $stmt->fetch(PDO::FETCH_ASSOC);
+$counts = $stmt->fetch(PDO::FETCH_ASSOC);
 
-    $pendingCount = (int) ($counts['pending_count'] ?? 0);
-    $processingCount = (int) ($counts['processing_count'] ?? 0);
+$pendingCount = (int) ($counts['pending_count'] ?? 0);
+$processingCount = (int) ($counts['processing_count'] ?? 0);
+$unknownCountExisting = (int) ($counts['unknown_count'] ?? 0);
 
-    $pdo->beginTransaction();
+$pdo->beginTransaction();
 
-    $stmt = $pdo->prepare("
-        UPDATE campaign_email_resend_jobs
-        SET
-            total_sent = total_sent + ?,
-            total_failed = total_failed + ?,
-            job_status = CASE
-                WHEN ? > 0 THEN 'processing'
-                WHEN ? > 0 THEN 'processing'
-                WHEN total_failed + ? > 0 THEN 'completed_with_errors'
-                ELSE 'completed'
-            END,
-            completed_at = CASE
-                WHEN ? = 0 AND ? = 0 THEN NOW()
-                ELSE NULL
-            END
-        WHERE id = ?
-    ");
+$stmt = $pdo->prepare("
+    UPDATE campaign_email_resend_jobs
+    SET
+        job_status = CASE
+            WHEN ? > 0 OR ? > 0 THEN 'processing'
+            WHEN total_failed + ? > 0
+              OR total_unknown + ? > 0
+                THEN 'completed_with_errors'
+            ELSE 'completed'
+        END,
 
-    $stmt->execute([
-        $sentCount,
-        $failedCount,
-        $pendingCount,
-        $processingCount,
-        $failedCount,
-        $pendingCount,
-        $processingCount,
-        $jobId
-    ]);
+        completed_at = CASE
+            WHEN ? = 0 AND ? = 0 THEN NOW()
+            ELSE NULL
+        END,
 
-    $pdo->commit();
+        total_sent = total_sent + ?,
+        total_failed = total_failed + ?,
+        total_unknown = total_unknown + ?
 
-    $stmt = $pdo->prepare("
-        SELECT
-            job_status,
-            total_recipients,
-            total_sent,
-            total_failed
-        FROM campaign_email_resend_jobs
-        WHERE id = ?
-    ");
+    WHERE id = ?
+");
 
-    $stmt->execute([$jobId]);
+$stmt->execute([
+    $pendingCount,
+    $processingCount,
+    $failedCount,
+    $unknownCount,
+    $pendingCount,
+    $processingCount,
+    $sentCount,
+    $failedCount,
+    $unknownCount,
+    $jobId
+]);
 
-    $job = $stmt->fetch(PDO::FETCH_ASSOC);
+$pdo->commit();
 
-    $hasMore = in_array(
-        $job['job_status'],
-        ['pending', 'processing'],
-        true
-    );
+$stmt = $pdo->prepare("
+    SELECT
+        job_status,
+        total_recipients,
+        total_sent,
+        total_failed,
+        total_unknown
+    FROM campaign_email_resend_jobs
+    WHERE id = ?
+");
+
+$stmt->execute([$jobId]);
+
+$job = $stmt->fetch(PDO::FETCH_ASSOC);
+
+$hasMore = in_array(
+    $job['job_status'],
+    ['pending', 'processing'],
+    true
+);
 
     writeResendAudit(
         $pdo,

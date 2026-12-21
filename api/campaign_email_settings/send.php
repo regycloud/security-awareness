@@ -15,9 +15,12 @@ const MAX_RECIPIENTS = 50;
 const BATCH_SIZE = 5;
 const APP_BASE_URL = 'https://pgas-internationals.com';
 
-/**
- * JSON response helper
- */
+/*
+|--------------------------------------------------------------------------
+| JSON Response
+|--------------------------------------------------------------------------
+*/
+
 function respond($statusCode, $status, $message, $data = null)
 {
     http_response_code($statusCode);
@@ -31,9 +34,12 @@ function respond($statusCode, $status, $message, $data = null)
     exit;
 }
 
-/**
- * Audit log helper
- */
+/*
+|--------------------------------------------------------------------------
+| Audit Log
+|--------------------------------------------------------------------------
+*/
+
 function writeSendAudit(
     $pdo,
     $campaignId,
@@ -66,15 +72,16 @@ function writeSendAudit(
         ]);
 
     } catch (Throwable $e) {
-        error_log(
-            'Campaign send audit error: ' . $e->getMessage()
-        );
+        error_log('Campaign send audit error: ' . $e->getMessage());
     }
 }
 
-/**
- * Generate simulation email body
- */
+/*
+|--------------------------------------------------------------------------
+| Email Body
+|--------------------------------------------------------------------------
+*/
+
 function createSimulationEmailBody($html, $trackingUrl)
 {
     $safeUrl = htmlspecialchars(
@@ -126,9 +133,6 @@ function createSimulationEmailBody($html, $trackingUrl)
     return $html . $cta;
 }
 
-/**
- * Generate plain text email body
- */
 function createPlainTextBody($bodyText, $trackingUrl)
 {
     $body = trim((string) $bodyText);
@@ -142,9 +146,12 @@ function createPlainTextBody($bodyText, $trackingUrl)
         . $trackingUrl;
 }
 
-/**
- * Get remaining pending deliveries
- */
+/*
+|--------------------------------------------------------------------------
+| Delivery Helpers
+|--------------------------------------------------------------------------
+*/
+
 function getRemainingPending($pdo, $campaignId)
 {
     $stmt = $pdo->prepare("
@@ -159,12 +166,14 @@ function getRemainingPending($pdo, $campaignId)
     return (int) $stmt->fetchColumn();
 }
 
-/**
- * Main request validation
- */
+/*
+|--------------------------------------------------------------------------
+| Request Validation
+|--------------------------------------------------------------------------
+*/
+
 if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
     header('Allow: POST');
-
     respond(405, 'error', 'Method not allowed.');
 }
 
@@ -191,7 +200,7 @@ try {
 
     /*
     |--------------------------------------------------------------------------
-    | 1. Validate campaign
+    | 1. Validate Campaign
     |--------------------------------------------------------------------------
     */
 
@@ -246,7 +255,7 @@ try {
 
     /*
     |--------------------------------------------------------------------------
-    | 2. Validate approved email configuration
+    | 2. Validate Email Configuration
     |--------------------------------------------------------------------------
     */
 
@@ -303,7 +312,7 @@ try {
 
     /*
     |--------------------------------------------------------------------------
-    | 3. Validate recipients
+    | 3. Validate Recipients
     |--------------------------------------------------------------------------
     */
 
@@ -354,7 +363,7 @@ try {
 
     /*
     |--------------------------------------------------------------------------
-    | 4. Initialize delivery records
+    | 4. Initialize Delivery Records
     |--------------------------------------------------------------------------
     */
 
@@ -371,7 +380,6 @@ try {
     ");
 
     foreach ($recipients as $recipient) {
-
         $insertDelivery->execute([
             $campaignId,
             $recipient['assignment_id']
@@ -380,7 +388,7 @@ try {
 
     /*
     |--------------------------------------------------------------------------
-    | 5. Claim next batch
+    | 5. Claim Next Batch
     |--------------------------------------------------------------------------
     */
 
@@ -410,10 +418,7 @@ try {
 
         $pdo->commit();
 
-        $remaining = getRemainingPending(
-            $pdo,
-            $campaignId
-        );
+        $remaining = getRemainingPending($pdo, $campaignId);
 
         respond(
             200,
@@ -440,13 +445,6 @@ try {
           AND delivery_status = 'pending'
     ");
 
-    $updateParticipantToken = $pdo->prepare("
-        UPDATE campaign_participants
-        SET tracking_token_hash = ?
-        WHERE id = ?
-          AND campaign_id = ?
-    ");
-
     $insertAttempt = $pdo->prepare("
         INSERT INTO campaign_email_delivery_attempts (
             delivery_id,
@@ -462,14 +460,10 @@ try {
     foreach ($batch as $item) {
 
         $rawToken = bin2hex(random_bytes(32));
-
         $tokenHash = hash('sha256', $rawToken);
 
         $attemptNo = (int) $item['attempt_count'] + 1;
 
-        /*
-         * Claim delivery
-         */
         $updateDelivery->execute([
             $item['delivery_id']
         ]);
@@ -478,9 +472,6 @@ try {
             continue;
         }
 
-        /*
-         * Create attempt history
-         */
         $insertAttempt->execute([
             $item['delivery_id'],
             $attemptNo,
@@ -488,21 +479,6 @@ try {
         ]);
 
         $attemptId = (int) $pdo->lastInsertId();
-
-        /*
-         * Keep legacy participant token updated
-         */
-        $updateParticipantToken->execute([
-            $tokenHash,
-            $item['assignment_id'],
-            $campaignId
-        ]);
-
-        if ($updateParticipantToken->rowCount() !== 1) {
-            throw new RuntimeException(
-                'Failed to update participant tracking token.'
-            );
-        }
 
         $item['attempt_id'] = $attemptId;
         $item['attempt_no'] = $attemptNo;
@@ -515,7 +491,7 @@ try {
 
     /*
     |--------------------------------------------------------------------------
-    | 6. Prepare delivery status statements
+    | 6. Prepare Status Updates
     |--------------------------------------------------------------------------
     */
 
@@ -561,7 +537,7 @@ try {
 
     /*
     |--------------------------------------------------------------------------
-    | 7. Send email batch
+    | 7. Send Email Batch
     |--------------------------------------------------------------------------
     */
 
@@ -581,7 +557,6 @@ try {
             $mail->addAddress($item['email']);
 
             $mail->isHTML(true);
-
             $mail->Subject = $subject;
 
             $mail->Body = createSimulationEmailBody(
@@ -598,17 +573,11 @@ try {
 
             $messageId = $mail->getLastMessageID();
 
-            /*
-             * Update attempt history
-             */
             $updateAttemptSent->execute([
                 $messageId ?: null,
                 $item['attempt_id']
             ]);
 
-            /*
-             * Update latest delivery status
-             */
             $updateDeliverySent->execute([
                 $messageId ?: null,
                 $item['delivery_id']
@@ -628,8 +597,7 @@ try {
         } catch (Throwable $e) {
 
             error_log(
-                'Campaign email delivery error: '
-                . $e->getMessage()
+                'Campaign email delivery error: ' . $e->getMessage()
             );
 
             $failureMessage = 'Delivery failed. Manual review required.';
@@ -660,17 +628,13 @@ try {
 
     /*
     |--------------------------------------------------------------------------
-    | 8. Audit log
+    | 8. Audit Log
     |--------------------------------------------------------------------------
     */
 
     $processedCount = $sentCount + $failedCount;
 
-    $remaining = getRemainingPending(
-        $pdo,
-        $campaignId
-    );
-
+    $remaining = getRemainingPending($pdo, $campaignId);
     $hasMore = $remaining > 0;
 
     writeSendAudit(
