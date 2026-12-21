@@ -4,9 +4,6 @@ header('Content-Type: application/json; charset=utf-8');
 
 require_once __DIR__ . '/../config/database.php';
 
-/**
- * JSON response helper
- */
 function respond($statusCode, $status, $message, $data = null)
 {
     http_response_code($statusCode);
@@ -22,13 +19,11 @@ function respond($statusCode, $status, $message, $data = null)
 
 try {
 
-    // Only allow POST requests
     if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
         header('Allow: POST');
         respond(405, 'error', 'Method not allowed.');
     }
 
-    // Read JSON request
     $input = json_decode(file_get_contents('php://input'), true);
 
     if (!is_array($input)) {
@@ -38,7 +33,6 @@ try {
     $token = $input['token'] ?? '';
     $eventType = $input['event_type'] ?? '';
 
-    // Validate tracking token
     if (
         !is_string($token) ||
         !preg_match('/^[a-f0-9]{64}$/', $token)
@@ -46,7 +40,6 @@ try {
         respond(400, 'error', 'Invalid tracking token.');
     }
 
-    // Allowed tracking events
     $allowedEvents = [
         'email_opened',
         'link_clicked',
@@ -62,20 +55,27 @@ try {
         respond(400, 'error', 'Invalid event type.');
     }
 
-    // Hash raw token before database lookup
     $tokenHash = hash('sha256', $token);
 
-    // Find assignment and campaign information
+    /*
+    |--------------------------------------------------------------------------
+    | 1. Find token in delivery attempts
+    |--------------------------------------------------------------------------
+    */
+
     $stmt = $pdo->prepare("
         SELECT
-            cp.id AS assignment_id,
+            dea.id AS attempt_id,
+            d.campaign_participant_id AS assignment_id,
             c.status,
             c.start_date,
             c.end_date
-        FROM campaign_participants cp
+        FROM campaign_email_delivery_attempts dea
+        INNER JOIN campaign_email_deliveries d
+            ON d.id = dea.delivery_id
         INNER JOIN campaigns c
-            ON c.id = cp.campaign_id
-        WHERE cp.tracking_token_hash = ?
+            ON c.id = d.campaign_id
+        WHERE dea.tracking_token_hash = ?
         LIMIT 1
     ");
 
@@ -87,12 +87,16 @@ try {
         respond(404, 'error', 'Tracking token not found.');
     }
 
-    // Validate campaign status (case-insensitive)
+    /*
+    |--------------------------------------------------------------------------
+    | 2. Validate campaign status
+    |--------------------------------------------------------------------------
+    */
+
     if (strtolower($assignment['status']) !== 'active') {
         respond(403, 'error', 'Campaign is not active.');
     }
 
-    // Validate campaign date range
     $today = date('Y-m-d');
 
     $startDate = date(
@@ -106,32 +110,44 @@ try {
     );
 
     if ($today < $startDate || $today > $endDate) {
-        respond(403, 'error', 'Campaign is outside its active period.');
+        respond(
+            403,
+            'error',
+            'Campaign is outside its active period.'
+        );
     }
 
-    // Insert event only once per participant and event type
-    // Duplicate events are safely ignored by MySQL
+    /*
+    |--------------------------------------------------------------------------
+    | 3. Record event for this specific attempt
+    |--------------------------------------------------------------------------
+    */
+
     $stmt = $pdo->prepare("
         INSERT IGNORE INTO campaign_events (
             campaign_participant_id,
+            delivery_attempt_id,
             event_type
         )
-        VALUES (?, ?)
+        VALUES (?, ?, ?)
     ");
 
     $stmt->execute([
         $assignment['assignment_id'],
+        $assignment['attempt_id'],
         $eventType
     ]);
 
     if ($stmt->rowCount() === 1) {
+
         respond(
             200,
             'success',
             'Tracking event recorded successfully.',
             [
                 'recorded' => true,
-                'duplicate' => false
+                'duplicate' => false,
+                'attempt_id' => (int) $assignment['attempt_id']
             ]
         );
     }
@@ -142,7 +158,8 @@ try {
         'Tracking event already recorded.',
         [
             'recorded' => false,
-            'duplicate' => true
+            'duplicate' => true,
+            'attempt_id' => (int) $assignment['attempt_id']
         ]
     );
 

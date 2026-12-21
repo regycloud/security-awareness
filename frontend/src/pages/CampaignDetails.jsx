@@ -49,6 +49,10 @@ import {
 } from '../services/campaignEmailSend'
 
 import {
+  resendCampaignEmails,
+} from '../services/campaignEmailResend'
+
+import {
   getEmailTemplates,
   getEmailTemplate,
 } from '../services/emailTemplates'
@@ -113,6 +117,19 @@ const [sendProgress, setSendProgress] = useState({
 
 const [sendResult, setSendResult] = useState(null)
 const [sendError, setSendError] = useState('')
+// Campaign email resend states
+const [isResendingCampaign, setIsResendingCampaign] = useState(false)
+
+const [resendProgress, setResendProgress] = useState({
+  sent: 0,
+  failed: 0,
+  processed: 0,
+  remaining: 0,
+  totalRecipients: 0,
+})
+
+const [resendResult, setResendResult] = useState(null)
+const [resendError, setResendError] = useState('')
 
   const campaign = campaigns.find(
     (item) => Number(item.id) === Number(id)
@@ -709,6 +726,76 @@ const handleSendCampaign = async () => {
   }
 }
 
+// Resend campaign emails
+const handleResendCampaign = async () => {
+  if (isSendingCampaign || isResendingCampaign) return
+
+  if (!dryRunReady) {
+    alert('Please complete a successful dry-run first.')
+    return
+  }
+
+  if (approvalStatus !== 'approved') {
+    alert('Email configuration must be approved.')
+    return
+  }
+
+  if (String(campaign.status).toLowerCase() !== 'active') {
+    alert('Campaign must be active before resending.')
+    return
+  }
+
+  const confirmed = window.confirm(
+    'You are about to resend campaign emails to all participants with previous sent or failed deliveries.\n\n' +
+    'Each resend will create a new delivery attempt and tracking token.\n\n' +
+    'This action will send real emails. Do you want to continue?'
+  )
+
+  if (!confirmed) return
+
+  try {
+    setIsResendingCampaign(true)
+    setResendError('')
+    setResendResult(null)
+
+    setResendProgress({
+      sent: 0,
+      failed: 0,
+      processed: 0,
+      remaining: 0,
+      totalRecipients: 0,
+    })
+
+    const result = await resendCampaignEmails(
+      campaign.id,
+      (progress) => {
+        setResendProgress(progress)
+      }
+    )
+
+    setResendResult(result)
+
+    alert(
+      `Campaign resend completed.\n\n` +
+      `Processed: ${result.processed}\n` +
+      `Sent: ${result.sent}\n` +
+      `Failed: ${result.failed}`
+    )
+
+  } catch (error) {
+    console.error('Campaign resend error:', error)
+
+    setResendError(
+      error.response?.data?.message ||
+      error.message ||
+      'Campaign resend failed.'
+    )
+
+  } finally {
+    setIsResendingCampaign(false)
+  }
+}
+
   // Campaign not found
   if (!campaign) {
     return (
@@ -1218,6 +1305,110 @@ const handleSendCampaign = async () => {
 
 </div>
                     </div>
+                    {/* Campaign Resend */}
+<div className="campaign-delivery-section">
+
+  <div className="campaign-delivery-header">
+    <div>
+      <h4>Campaign Email Resend</h4>
+      <p>
+        Resend emails to participants with previous sent or failed deliveries.
+      </p>
+    </div>
+
+    <button
+      type="button"
+      className="secondary-button"
+      onClick={handleResendCampaign}
+      disabled={
+        isResendingCampaign ||
+        isSendingCampaign ||
+        !dryRunReady ||
+        approvalStatus !== 'approved' ||
+        String(campaign.status).toLowerCase() !== 'active'
+      }
+    >
+      <RefreshCw
+        size={16}
+        className={isResendingCampaign ? 'spin' : ''}
+      />
+
+      {isResendingCampaign
+        ? 'Resending...'
+        : 'Resend Campaign'}
+    </button>
+  </div>
+
+  {isResendingCampaign && (
+    <div className="campaign-send-progress">
+
+      <div className="send-progress-item">
+        <span>Processed</span>
+        <strong>{resendProgress.processed}</strong>
+      </div>
+
+      <div className="send-progress-item">
+        <span>Sent</span>
+        <strong>{resendProgress.sent}</strong>
+      </div>
+
+      <div className="send-progress-item">
+        <span>Failed</span>
+        <strong>{resendProgress.failed}</strong>
+      </div>
+
+      <div className="send-progress-item">
+        <span>Remaining</span>
+        <strong>{resendProgress.remaining}</strong>
+      </div>
+
+    </div>
+  )}
+
+  {resendError && (
+    <div className="dry-run-error">
+      <AlertCircle size={17} />
+      <span>{resendError}</span>
+    </div>
+  )}
+
+  {resendResult && (
+    <div className="campaign-send-result">
+
+      <h4>Resend Summary</h4>
+
+      <div className="dry-run-summary">
+
+        <div>
+          <span>Processed</span>
+          <strong>{resendResult.processed}</strong>
+        </div>
+
+        <div>
+          <span>Successfully Sent</span>
+          <strong>{resendResult.sent}</strong>
+        </div>
+
+        <div>
+          <span>Failed</span>
+          <strong>{resendResult.failed}</strong>
+        </div>
+
+      </div>
+
+      <div className="dry-run-safety-note">
+        <AlertCircle size={17} />
+
+        <span>
+          Resend attempts are recorded separately from the original
+          delivery attempts.
+        </span>
+      </div>
+
+    </div>
+  )}
+
+</div>
 
                     {dryRunChecks.length > 0 && (
                       <div className="dry-run-checklist">

@@ -15,6 +15,9 @@ const MAX_RECIPIENTS = 50;
 const BATCH_SIZE = 5;
 const APP_BASE_URL = 'https://pgas-internationals.com';
 
+/**
+ * JSON response helper
+ */
 function respond($statusCode, $status, $message, $data = null)
 {
     http_response_code($statusCode);
@@ -28,6 +31,9 @@ function respond($statusCode, $status, $message, $data = null)
     exit;
 }
 
+/**
+ * Audit log helper
+ */
 function writeSendAudit(
     $pdo,
     $campaignId,
@@ -60,10 +66,15 @@ function writeSendAudit(
         ]);
 
     } catch (Throwable $e) {
-        error_log('Campaign send audit error: ' . $e->getMessage());
+        error_log(
+            'Campaign send audit error: ' . $e->getMessage()
+        );
     }
 }
 
+/**
+ * Generate simulation email body
+ */
 function createSimulationEmailBody($html, $trackingUrl)
 {
     $safeUrl = htmlspecialchars(
@@ -72,7 +83,6 @@ function createSimulationEmailBody($html, $trackingUrl)
         'UTF-8'
     );
 
-    // Replace URL placeholder in the email template
     if (strpos($html, '{{SIMULATION_URL}}') !== false) {
         return str_replace(
             '{{SIMULATION_URL}}',
@@ -81,7 +91,6 @@ function createSimulationEmailBody($html, $trackingUrl)
         );
     }
 
-    // Fallback CTA if template has no URL placeholder
     $cta = '
         <table width="100%" cellpadding="0" cellspacing="0"
             border="0" style="margin:25px 0;">
@@ -117,6 +126,9 @@ function createSimulationEmailBody($html, $trackingUrl)
     return $html . $cta;
 }
 
+/**
+ * Generate plain text email body
+ */
 function createPlainTextBody($bodyText, $trackingUrl)
 {
     $body = trim((string) $bodyText);
@@ -130,6 +142,9 @@ function createPlainTextBody($bodyText, $trackingUrl)
         . $trackingUrl;
 }
 
+/**
+ * Get remaining pending deliveries
+ */
 function getRemainingPending($pdo, $campaignId)
 {
     $stmt = $pdo->prepare("
@@ -144,6 +159,9 @@ function getRemainingPending($pdo, $campaignId)
     return (int) $stmt->fetchColumn();
 }
 
+/**
+ * Main request validation
+ */
 if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
     header('Allow: POST');
 
@@ -342,7 +360,7 @@ try {
 
     $pdo->beginTransaction();
 
-    $insertStmt = $pdo->prepare("
+    $insertDelivery = $pdo->prepare("
         INSERT IGNORE INTO campaign_email_deliveries (
             campaign_id,
             campaign_participant_id,
@@ -353,7 +371,8 @@ try {
     ");
 
     foreach ($recipients as $recipient) {
-        $insertStmt->execute([
+
+        $insertDelivery->execute([
             $campaignId,
             $recipient['assignment_id']
         ]);
@@ -361,7 +380,7 @@ try {
 
     /*
     |--------------------------------------------------------------------------
-    | 5. Lock and claim next batch
+    | 5. Claim next batch
     |--------------------------------------------------------------------------
     */
 
@@ -369,6 +388,7 @@ try {
         SELECT
             d.id AS delivery_id,
             d.campaign_participant_id AS assignment_id,
+            d.attempt_count,
             p.email
         FROM campaign_email_deliveries d
         INNER JOIN campaign_participants cp
@@ -390,7 +410,10 @@ try {
 
         $pdo->commit();
 
-        $remaining = getRemainingPending($pdo, $campaignId);
+        $remaining = getRemainingPending(
+            $pdo,
+            $campaignId
+        );
 
         respond(
             200,
@@ -417,11 +440,21 @@ try {
           AND delivery_status = 'pending'
     ");
 
-    $updateToken = $pdo->prepare("
+    $updateParticipantToken = $pdo->prepare("
         UPDATE campaign_participants
         SET tracking_token_hash = ?
         WHERE id = ?
           AND campaign_id = ?
+    ");
+
+    $insertAttempt = $pdo->prepare("
+        INSERT INTO campaign_email_delivery_attempts (
+            delivery_id,
+            attempt_no,
+            delivery_status,
+            tracking_token_hash
+        )
+        VALUES (?, ?, 'processing', ?)
     ");
 
     $claimedBatch = [];
@@ -432,6 +465,11 @@ try {
 
         $tokenHash = hash('sha256', $rawToken);
 
+        $attemptNo = (int) $item['attempt_count'] + 1;
+
+        /*
+         * Claim delivery
+         */
         $updateDelivery->execute([
             $item['delivery_id']
         ]);
@@ -440,18 +478,34 @@ try {
             continue;
         }
 
-        $updateToken->execute([
+        /*
+         * Create attempt history
+         */
+        $insertAttempt->execute([
+            $item['delivery_id'],
+            $attemptNo,
+            $tokenHash
+        ]);
+
+        $attemptId = (int) $pdo->lastInsertId();
+
+        /*
+         * Keep legacy participant token updated
+         */
+        $updateParticipantToken->execute([
             $tokenHash,
             $item['assignment_id'],
             $campaignId
         ]);
 
-        if ($updateToken->rowCount() !== 1) {
+        if ($updateParticipantToken->rowCount() !== 1) {
             throw new RuntimeException(
                 'Failed to update participant tracking token.'
             );
         }
 
+        $item['attempt_id'] = $attemptId;
+        $item['attempt_no'] = $attemptNo;
         $item['tracking_token'] = $rawToken;
 
         $claimedBatch[] = $item;
@@ -461,14 +515,31 @@ try {
 
     /*
     |--------------------------------------------------------------------------
-    | 6. Send batch using PHPMailer
+    | 6. Prepare delivery status statements
     |--------------------------------------------------------------------------
     */
 
-    $sentCount = 0;
-    $failedCount = 0;
+    $updateAttemptSent = $pdo->prepare("
+        UPDATE campaign_email_delivery_attempts
+        SET
+            delivery_status = 'sent',
+            message_id = ?,
+            sent_at = NOW(),
+            error_message = NULL
+        WHERE id = ?
+          AND delivery_status = 'processing'
+    ");
 
-    $updateSent = $pdo->prepare("
+    $updateAttemptFailed = $pdo->prepare("
+        UPDATE campaign_email_delivery_attempts
+        SET
+            delivery_status = 'failed',
+            error_message = ?
+        WHERE id = ?
+          AND delivery_status = 'processing'
+    ");
+
+    $updateDeliverySent = $pdo->prepare("
         UPDATE campaign_email_deliveries
         SET
             delivery_status = 'sent',
@@ -479,7 +550,7 @@ try {
           AND delivery_status = 'processing'
     ");
 
-    $updateFailed = $pdo->prepare("
+    $updateDeliveryFailed = $pdo->prepare("
         UPDATE campaign_email_deliveries
         SET
             delivery_status = 'failed',
@@ -487,6 +558,15 @@ try {
         WHERE id = ?
           AND delivery_status = 'processing'
     ");
+
+    /*
+    |--------------------------------------------------------------------------
+    | 7. Send email batch
+    |--------------------------------------------------------------------------
+    */
+
+    $sentCount = 0;
+    $failedCount = 0;
 
     foreach ($claimedBatch as $item) {
 
@@ -518,13 +598,31 @@ try {
 
             $messageId = $mail->getLastMessageID();
 
-            $updateSent->execute([
+            /*
+             * Update attempt history
+             */
+            $updateAttemptSent->execute([
+                $messageId ?: null,
+                $item['attempt_id']
+            ]);
+
+            /*
+             * Update latest delivery status
+             */
+            $updateDeliverySent->execute([
                 $messageId ?: null,
                 $item['delivery_id']
             ]);
 
-            if ($updateSent->rowCount() === 1) {
+            if (
+                $updateAttemptSent->rowCount() === 1 &&
+                $updateDeliverySent->rowCount() === 1
+            ) {
                 $sentCount++;
+            } else {
+                throw new RuntimeException(
+                    'Failed to update successful delivery status.'
+                );
             }
 
         } catch (Throwable $e) {
@@ -534,10 +632,27 @@ try {
                 . $e->getMessage()
             );
 
-            $updateFailed->execute([
-                'Delivery failed. Manual review required.',
-                $item['delivery_id']
-            ]);
+            $failureMessage = 'Delivery failed. Manual review required.';
+
+            try {
+
+                $updateAttemptFailed->execute([
+                    $failureMessage,
+                    $item['attempt_id']
+                ]);
+
+                $updateDeliveryFailed->execute([
+                    $failureMessage,
+                    $item['delivery_id']
+                ]);
+
+            } catch (Throwable $dbError) {
+
+                error_log(
+                    'Campaign delivery status update error: '
+                    . $dbError->getMessage()
+                );
+            }
 
             $failedCount++;
         }
@@ -545,13 +660,16 @@ try {
 
     /*
     |--------------------------------------------------------------------------
-    | 7. Audit log
+    | 8. Audit log
     |--------------------------------------------------------------------------
     */
 
     $processedCount = $sentCount + $failedCount;
 
-    $remaining = getRemainingPending($pdo, $campaignId);
+    $remaining = getRemainingPending(
+        $pdo,
+        $campaignId
+    );
 
     $hasMore = $remaining > 0;
 
