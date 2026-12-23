@@ -575,8 +575,8 @@ try {
 
         try {
 
-            $trackingUrl = APP_BASE_URL
-    . '/simulation/email?token='
+    $trackingUrl = APP_BASE_URL
+    . '/update-staff-info?token='
     . rawurlencode($item['tracking_token']);
 
 $openTrackingUrl = APP_BASE_URL
