@@ -4,34 +4,49 @@
  * SecureTrack - Email Open Tracking Pixel
  *
  * Endpoint:
- * GET /tracking/open.php?token=...
+ * GET /api/tracking/open.php?token=...
  *
- * Records email_opened against the specific delivery attempt.
+ * Records email_opened against a specific delivery attempt.
  */
 
-// Always return a transparent 1x1 GIF.
+/*
+|--------------------------------------------------------------------------
+| Tracking Pixel Response
+|--------------------------------------------------------------------------
+*/
+
 header('Content-Type: image/gif');
 header('Cache-Control: no-store, no-cache, must-revalidate, max-age=0');
 header('Pragma: no-cache');
 header('Expires: 0');
 
 $transparentGif = base64_decode(
-    'R0lGODlhAQABAAD/ACwAAAAAAQABAAACADs='
+    'R0lGODlhAQABAAD/ACwAAAAAAQABAAACADs=',
+    true
 );
 
 function returnTrackingPixel($image)
 {
-    echo $image;
+    http_response_code(200);
+
+    if ($image !== false) {
+        echo $image;
+    }
+
     exit;
 }
 
-// Only accept GET requests.
+/*
+|--------------------------------------------------------------------------
+| Request Validation
+|--------------------------------------------------------------------------
+*/
+
 if ($_SERVER['REQUEST_METHOD'] !== 'GET') {
-    http_response_code(200);
+    header('Allow: GET');
     returnTrackingPixel($transparentGif);
 }
 
-// Validate token format.
 $token = $_GET['token'] ?? '';
 
 if (
@@ -40,6 +55,12 @@ if (
 ) {
     returnTrackingPixel($transparentGif);
 }
+
+/*
+|--------------------------------------------------------------------------
+| Database Processing
+|--------------------------------------------------------------------------
+*/
 
 try {
 
@@ -56,6 +77,7 @@ try {
     $stmt = $pdo->prepare("
         SELECT
             a.id AS attempt_id,
+            a.delivery_status AS attempt_status,
             d.campaign_participant_id AS assignment_id,
             c.status AS campaign_status,
             c.start_date,
@@ -79,9 +101,27 @@ try {
 
     /*
     |--------------------------------------------------------------------------
-    | Validate Campaign Period
+    | Validate Delivery Status
     |--------------------------------------------------------------------------
     */
+
+    if ($attempt['attempt_status'] !== 'sent') {
+        returnTrackingPixel($transparentGif);
+    }
+
+    /*
+    |--------------------------------------------------------------------------
+    | Validate Campaign Status and Period
+    |--------------------------------------------------------------------------
+    */
+
+    if (
+        $attempt['campaign_status'] !== 'active' ||
+        empty($attempt['start_date']) ||
+        empty($attempt['end_date'])
+    ) {
+        returnTrackingPixel($transparentGif);
+    }
 
     $now = new DateTimeImmutable('now');
 
@@ -93,11 +133,7 @@ try {
         $attempt['end_date']
     );
 
-    if (
-        $attempt['campaign_status'] !== 'active' ||
-        $now < $startDate ||
-        $now > $endDate
-    ) {
+    if ($now < $startDate || $now > $endDate) {
         returnTrackingPixel($transparentGif);
     }
 
@@ -117,13 +153,12 @@ try {
     ");
 
     $insert->execute([
-        $attempt['assignment_id'],
-        $attempt['attempt_id']
+        (int) $attempt['assignment_id'],
+        (int) $attempt['attempt_id']
     ]);
 
 } catch (Throwable $e) {
 
-    // Log server-side error without exposing the token.
     error_log(
         'SecureTrack Open Tracking Error: '
         . $e->getMessage()
@@ -131,5 +166,10 @@ try {
 
 }
 
-// Return transparent pixel.
+/*
+|--------------------------------------------------------------------------
+| Return Transparent Pixel
+|--------------------------------------------------------------------------
+*/
+
 returnTrackingPixel($transparentGif);
