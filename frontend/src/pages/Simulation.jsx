@@ -18,9 +18,9 @@ export default function Simulation() {
   const [reported, setReported] = useState(false)
   const [reporting, setReporting] = useState(false)
 
-  const openedRef = useRef(false)
+  const clickedRef = useRef(false)
 
-  // Track email opened
+  // Track link clicked when landing page is opened
   useEffect(() => {
     if (!token) {
       setStatus('error')
@@ -28,56 +28,33 @@ export default function Simulation() {
       return
     }
 
-    const storageKey = `email_opened_${token}`
+    if (clickedRef.current) return
 
-    if (
-      openedRef.current ||
-      sessionStorage.getItem(storageKey)
-    ) {
-      setStatus('success')
-      return
-    }
-
-    openedRef.current = true
+    clickedRef.current = true
 
     api.post('/tracking/index.php', {
       token,
-      event_type: 'email_opened',
+      event_type: 'link_clicked',
     })
       .then(() => {
-        sessionStorage.setItem(storageKey, '1')
         setStatus('success')
       })
       .catch((error) => {
-        console.error('Email tracking error:', error)
-        openedRef.current = false
+        console.error('Link tracking error:', error)
+        clickedRef.current = false
         setStatus('error')
-        setMessage('Simulasi tidak dapat dimuat.')
+        setMessage('Simulasi tidak dapat dimuat. Silakan hubungi administrator.')
       })
   }, [token])
 
-  // Track link clicked
-  const handleClick = async () => {
-    try {
-      await api.post('/tracking/index.php', {
-        token,
-        event_type: 'link_clicked',
-      })
-
-      setMessage('Aktivitas klik berhasil dicatat.')
-    } catch (error) {
-      console.error('Click tracking error:', error)
-      setMessage('Aktivitas klik tidak dapat dicatat.')
-    }
-  }
-
-  // Track form interaction
+  // Track form demo interaction
   const handleFormInteraction = async (event) => {
     event.preventDefault()
 
     if (formInteracted || submitting) return
 
     setSubmitting(true)
+    setMessage('')
 
     try {
       await api.post('/tracking/index.php', {
@@ -86,10 +63,10 @@ export default function Simulation() {
       })
 
       setFormInteracted(true)
-      setMessage('Interaksi form simulasi berhasil dicatat.')
+      setMessage('Interaksi formulir simulasi berhasil dicatat.')
     } catch (error) {
       console.error('Form tracking error:', error)
-      setMessage('Interaksi form tidak dapat dicatat.')
+      setMessage('Interaksi formulir tidak dapat dicatat. Silakan coba lagi.')
     } finally {
       setSubmitting(false)
     }
@@ -100,6 +77,7 @@ export default function Simulation() {
     if (uploadInteracted || uploading) return
 
     setUploading(true)
+    setMessage('')
 
     try {
       await api.post('/tracking/index.php', {
@@ -111,7 +89,7 @@ export default function Simulation() {
       setMessage('Interaksi upload simulasi berhasil dicatat.')
     } catch (error) {
       console.error('Upload tracking error:', error)
-      setMessage('Interaksi upload tidak dapat dicatat.')
+      setMessage('Interaksi upload tidak dapat dicatat. Silakan coba lagi.')
     } finally {
       setUploading(false)
     }
@@ -122,6 +100,7 @@ export default function Simulation() {
     if (reported || reporting) return
 
     setReporting(true)
+    setMessage('')
 
     try {
       await api.post('/tracking/index.php', {
@@ -130,209 +109,475 @@ export default function Simulation() {
       })
 
       setReported(true)
-      setMessage('Laporan email berhasil dicatat. Terima kasih!')
+      setMessage('Laporan simulasi berhasil dicatat. Terima kasih!')
     } catch (error) {
       console.error('Report email error:', error)
-      setMessage('Laporan email tidak dapat dicatat.')
+      setMessage('Laporan tidak dapat dicatat. Silakan coba lagi.')
     } finally {
       setReporting(false)
     }
   }
 
+  const buttonStyle = {
+    padding: '12px 20px',
+    border: 'none',
+    borderRadius: '7px',
+    backgroundColor: '#17365d',
+    color: '#ffffff',
+    fontSize: '14px',
+    fontWeight: '600',
+    cursor: 'pointer',
+  }
+
+  const disabledButtonStyle = {
+    ...buttonStyle,
+    backgroundColor: '#9ca3af',
+    cursor: 'not-allowed',
+  }
+
+  const inputStyle = {
+    width: '100%',
+    boxSizing: 'border-box',
+    padding: '12px',
+    border: '1px solid #d1d5db',
+    borderRadius: '7px',
+    fontSize: '14px',
+    backgroundColor: '#f9fafb',
+  }
+
   if (status === 'loading') {
-    return <div>Memuat simulasi...</div>
+    return (
+      <div style={styles.loadingContainer}>
+        <div style={styles.loadingCard}>
+          <div style={styles.spinner} />
+          <p>Memuat halaman simulasi...</p>
+        </div>
+      </div>
+    )
   }
 
   if (status === 'error') {
-    return <div>{message}</div>
+    return (
+      <div style={styles.loadingContainer}>
+        <div style={styles.errorCard}>
+          <h2>Halaman Tidak Dapat Dibuka</h2>
+          <p>{message}</p>
+        </div>
+      </div>
+    )
   }
 
   return (
-    <div
-      style={{
-        maxWidth: '700px',
-        margin: '60px auto',
-        padding: '30px',
-        fontFamily: 'Arial, sans-serif',
-        border: '1px solid #ddd',
-        borderRadius: '12px',
-      }}
-    >
-      <h1>Security Awareness Simulation</h1>
+    <div style={styles.page}>
+      <header style={styles.header}>
+        <div style={styles.headerInner}>
+          <div>
+            <h2 style={styles.companyName}>
+              PGAS Telecommunications International
+            </h2>
+            <p style={styles.headerSubtitle}>
+              Internal Security Awareness Program
+            </p>
+          </div>
 
-      <p>
-        Ini adalah halaman simulasi internal untuk program
-        Security Awareness.
-      </p>
+          <span style={styles.headerBadge}>
+            SECURITY AWARENESS
+          </span>
+        </div>
+      </header>
 
-      <p>
-        Tujuan simulasi adalah membantu peserta mengenali
-        karakteristik email mencurigakan.
-      </p>
+      <main style={styles.container}>
+        <div style={styles.notice}>
+          <strong>Security Awareness Simulation</strong>
+          <p>
+            Halaman ini merupakan bagian dari program edukasi
+            keamanan informasi internal.
+          </p>
+        </div>
 
-      {/* Link Interaction */}
-      <button
-        type="button"
-        onClick={handleClick}
-        style={{
-          padding: '12px 20px',
-          cursor: 'pointer',
-        }}
-      >
-        Pelajari indikator keamanan email
-      </button>
+        <section style={styles.card}>
+          <div style={styles.iconCircle}>i</div>
 
-      <hr style={{ margin: '30px 0' }} />
+          <h1 style={styles.title}>
+            Employee Information Update
+          </h1>
 
-      {/* Form Interaction */}
-      <h2>Form Simulasi</h2>
+          <p style={styles.description}>
+            Anda sedang melihat halaman simulasi pembaruan
+            informasi pekerja. Aktivitas pada halaman ini
+            digunakan untuk membantu meningkatkan kesadaran
+            terhadap keamanan informasi.
+          </p>
 
-      <p>
-        Contoh form interaksi untuk pengujian Security Awareness.
-        Jangan masukkan password atau informasi pribadi.
-      </p>
+          <div style={styles.divider} />
 
-      <form
-        onSubmit={handleFormInteraction}
-        style={{
-          display: 'flex',
-          flexDirection: 'column',
-          gap: '12px',
-        }}
-      >
-        <label htmlFor="demo-name">Nama simulasi</label>
+          <h2 style={styles.sectionTitle}>
+            Simulasi Formulir
+          </h2>
 
-        <input
-          id="demo-name"
-          type="text"
-          placeholder="Contoh: Peserta 001"
-          autoComplete="off"
-          style={{
-            padding: '12px',
-            border: '1px solid #ccc',
-            borderRadius: '6px',
-          }}
-        />
+          <p style={styles.description}>
+            Silakan coba berinteraksi dengan formulir demonstrasi
+            berikut. Gunakan data contoh saja.
+          </p>
 
-        <label htmlFor="demo-choice">Pilihan simulasi</label>
+          <form
+            onSubmit={handleFormInteraction}
+            style={styles.form}
+          >
+            <div>
+              <label htmlFor="demo-name" style={styles.label}>
+                Nama peserta (contoh)
+              </label>
 
-        <select
-          id="demo-choice"
-          defaultValue=""
-          style={{
-            padding: '12px',
-            border: '1px solid #ccc',
-            borderRadius: '6px',
-          }}
-        >
-          <option value="" disabled>Pilih jawaban</option>
-          <option value="safe">
-            Saya akan memeriksa email terlebih dahulu
-          </option>
-          <option value="suspicious">
-            Saya akan melaporkan email mencurigakan
-          </option>
-        </select>
+              <input
+                id="demo-name"
+                type="text"
+                placeholder="Contoh: Peserta 001"
+                autoComplete="off"
+                style={inputStyle}
+              />
+            </div>
 
-        <button
-          type="submit"
-          disabled={submitting || formInteracted}
-          style={{
-            padding: '12px 20px',
-            cursor: submitting || formInteracted
-              ? 'not-allowed'
-              : 'pointer',
-            opacity: submitting || formInteracted ? 0.6 : 1,
-          }}
-        >
-          {submitting
-            ? 'Mencatat...'
-            : formInteracted
-              ? 'Interaksi Tercatat'
-              : 'Submit Simulasi'}
-        </button>
-      </form>
+            <div>
+              <label htmlFor="demo-choice" style={styles.label}>
+                Tindakan yang akan Anda ambil
+              </label>
 
-      <hr style={{ margin: '30px 0' }} />
+              <select
+                id="demo-choice"
+                defaultValue=""
+                style={inputStyle}
+              >
+                <option value="" disabled>
+                  Pilih jawaban
+                </option>
 
-      {/* Upload Interaction */}
-      <h2>Upload Simulasi</h2>
+                <option value="verify">
+                  Memeriksa kebenaran informasi terlebih dahulu
+                </option>
 
-      <p>
-        Area ini merupakan simulasi interaksi upload.
-        Tidak ada file yang benar-benar diunggah atau disimpan.
-      </p>
+                <option value="report">
+                  Melaporkan pesan kepada tim IT
+                </option>
+              </select>
+            </div>
 
-      <button
-        type="button"
-        onClick={handleUploadDemo}
-        disabled={uploading || uploadInteracted}
-        style={{
-          padding: '12px 20px',
-          cursor: uploading || uploadInteracted
-            ? 'not-allowed'
-            : 'pointer',
-          opacity: uploading || uploadInteracted ? 0.6 : 1,
-        }}
-      >
-        {uploading
-          ? 'Mencatat...'
-          : uploadInteracted
-            ? 'Interaksi Tercatat'
-            : 'Simulasikan Upload File'}
-      </button>
+            <button
+              type="submit"
+              disabled={submitting || formInteracted}
+              style={
+                submitting || formInteracted
+                  ? disabledButtonStyle
+                  : buttonStyle
+              }
+            >
+              {submitting
+                ? 'Mencatat interaksi...'
+                : formInteracted
+                  ? 'Interaksi Tercatat'
+                  : 'Submit Simulasi'}
+            </button>
+          </form>
 
-      <hr style={{ margin: '30px 0' }} />
+          <div style={styles.divider} />
 
-      {/* Report Suspicious Email */}
-      <h2>Laporkan Email</h2>
+          <h2 style={styles.sectionTitle}>
+            Simulasi Upload Dokumen
+          </h2>
 
-      <p>
-        Jika menurut Anda email ini mencurigakan,
-        gunakan tombol berikut untuk melaporkannya.
-      </p>
+          <p style={styles.description}>
+            Bagian ini hanya mensimulasikan interaksi dengan
+            fitur upload. Tidak ada file yang benar-benar
+            dipilih, diunggah, atau disimpan.
+          </p>
 
-      <button
-        type="button"
-        onClick={handleReportEmail}
-        disabled={reporting || reported}
-        style={{
-          padding: '12px 20px',
-          cursor: reporting || reported
-            ? 'not-allowed'
-            : 'pointer',
-          opacity: reporting || reported ? 0.6 : 1,
-          backgroundColor: '#b91c1c',
-          color: '#fff',
-          border: 'none',
-          borderRadius: '6px',
-        }}
-      >
-        {reporting
-          ? 'Mengirim laporan...'
-          : reported
-            ? 'Email Berhasil Dilaporkan'
-            : 'Report This Email'}
-      </button>
+          <button
+            type="button"
+            onClick={handleUploadDemo}
+            disabled={uploading || uploadInteracted}
+            style={
+              uploading || uploadInteracted
+                ? disabledButtonStyle
+                : buttonStyle
+            }
+          >
+            {uploading
+              ? 'Mencatat interaksi...'
+              : uploadInteracted
+                ? 'Interaksi Tercatat'
+                : 'Simulasikan Upload'}
+          </button>
 
-      {/* Feedback */}
-      {message && (
-        <p style={{ marginTop: '20px' }}>
-          {message}
-        </p>
-      )}
+          <div style={styles.divider} />
 
-      <p
-        style={{
-          marginTop: '30px',
-          fontSize: '12px',
-          color: '#777',
-        }}
-      >
-        Ini merupakan simulasi edukasi internal.
-        Input form tidak dikirim atau disimpan.
-        Tidak ada file yang diunggah ke server.
-      </p>
+          <h2 style={styles.sectionTitle}>
+            Laporkan Email Mencurigakan
+          </h2>
+
+          <p style={styles.description}>
+            Jika menerima email yang mencurigakan, jangan
+            langsung mengeklik tautan atau memberikan informasi.
+            Verifikasi pengirim dan laporkan kepada tim IT.
+          </p>
+
+          <button
+            type="button"
+            onClick={handleReportEmail}
+            disabled={reporting || reported}
+            style={{
+              ...(reporting || reported
+                ? disabledButtonStyle
+                : buttonStyle),
+              backgroundColor: reported
+                ? '#15803d'
+                : '#b91c1c',
+            }}
+          >
+            {reporting
+              ? 'Mencatat laporan...'
+              : reported
+                ? 'Laporan Tercatat'
+                : 'Laporkan Email'}
+          </button>
+
+          {message && (
+            <div style={styles.feedback}>
+              {message}
+            </div>
+          )}
+        </section>
+
+        <section style={styles.educationCard}>
+          <h2 style={styles.educationTitle}>
+            Tips Keamanan Informasi
+          </h2>
+
+          <ul style={styles.tipsList}>
+            <li>
+              Periksa alamat email pengirim sebelum merespons.
+            </li>
+            <li>
+              Waspadai pesan yang meminta pembaruan informasi
+              secara mendesak.
+            </li>
+            <li>
+              Jangan memasukkan password atau informasi sensitif
+              melalui tautan yang tidak terverifikasi.
+            </li>
+            <li>
+              Laporkan email mencurigakan kepada tim IT.
+            </li>
+          </ul>
+        </section>
+
+        <footer style={styles.footer}>
+          <p>
+            Internal Security Awareness Simulation
+          </p>
+
+          <p>
+            Seluruh interaksi pada halaman ini hanya digunakan
+            untuk keperluan edukasi. Tidak ada informasi pribadi
+            atau dokumen yang dikumpulkan.
+          </p>
+        </footer>
+      </main>
     </div>
   )
+}
+
+const styles = {
+  page: {
+    minHeight: '100vh',
+    backgroundColor: '#f3f4f6',
+    fontFamily: 'Arial, Helvetica, sans-serif',
+    color: '#1f2937',
+  },
+
+  header: {
+    backgroundColor: '#17365d',
+    color: '#ffffff',
+    padding: '22px 24px',
+  },
+
+  headerInner: {
+    maxWidth: '900px',
+    margin: '0 auto',
+    display: 'flex',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    gap: '16px',
+    flexWrap: 'wrap',
+  },
+
+  companyName: {
+    margin: 0,
+    fontSize: '19px',
+    fontWeight: '700',
+  },
+
+  headerSubtitle: {
+    margin: '7px 0 0',
+    fontSize: '12px',
+    color: '#dbeafe',
+  },
+
+  headerBadge: {
+    padding: '7px 12px',
+    border: '1px solid rgba(255,255,255,0.5)',
+    borderRadius: '20px',
+    fontSize: '10px',
+    fontWeight: '700',
+    letterSpacing: '1px',
+  },
+
+  container: {
+    maxWidth: '760px',
+    margin: '35px auto',
+    padding: '0 18px',
+  },
+
+  notice: {
+    padding: '18px 22px',
+    marginBottom: '20px',
+    backgroundColor: '#eff6ff',
+    border: '1px solid #bfdbfe',
+    borderRadius: '10px',
+    color: '#1e40af',
+  },
+
+  card: {
+    padding: '32px',
+    backgroundColor: '#ffffff',
+    border: '1px solid #e5e7eb',
+    borderRadius: '12px',
+    boxShadow: '0 4px 15px rgba(0,0,0,0.04)',
+  },
+
+  iconCircle: {
+    width: '38px',
+    height: '38px',
+    display: 'flex',
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: '#dbeafe',
+    color: '#1d4ed8',
+    borderRadius: '50%',
+    fontSize: '22px',
+    fontWeight: '700',
+  },
+
+  title: {
+    margin: '20px 0 12px',
+    fontSize: '25px',
+    color: '#17365d',
+    lineHeight: 1.3,
+  },
+
+  description: {
+    fontSize: '14px',
+    lineHeight: 1.7,
+    color: '#4b5563',
+  },
+
+  divider: {
+    height: '1px',
+    backgroundColor: '#e5e7eb',
+    margin: '28px 0',
+  },
+
+  sectionTitle: {
+    fontSize: '18px',
+    color: '#17365d',
+    marginBottom: '10px',
+  },
+
+  form: {
+    display: 'flex',
+    flexDirection: 'column',
+    gap: '17px',
+    marginTop: '20px',
+  },
+
+  label: {
+    display: 'block',
+    marginBottom: '8px',
+    fontSize: '13px',
+    fontWeight: '600',
+    color: '#374151',
+  },
+
+  feedback: {
+    marginTop: '22px',
+    padding: '13px 15px',
+    backgroundColor: '#eff6ff',
+    color: '#1e40af',
+    borderRadius: '7px',
+    fontSize: '13px',
+  },
+
+  educationCard: {
+    marginTop: '22px',
+    padding: '25px 30px',
+    backgroundColor: '#ffffff',
+    border: '1px solid #e5e7eb',
+    borderRadius: '12px',
+  },
+
+  educationTitle: {
+    marginTop: 0,
+    color: '#17365d',
+    fontSize: '18px',
+  },
+
+  tipsList: {
+    paddingLeft: '20px',
+    color: '#4b5563',
+    fontSize: '13px',
+    lineHeight: 2,
+  },
+
+  footer: {
+    padding: '25px 10px',
+    textAlign: 'center',
+    color: '#6b7280',
+    fontSize: '11px',
+    lineHeight: 1.7,
+  },
+
+  loadingContainer: {
+    minHeight: '100vh',
+    display: 'flex',
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: '#f3f4f6',
+    fontFamily: 'Arial, sans-serif',
+  },
+
+  loadingCard: {
+    textAlign: 'center',
+    padding: '30px',
+    color: '#4b5563',
+  },
+
+  spinner: {
+    width: '30px',
+    height: '30px',
+    margin: '0 auto 15px',
+    border: '3px solid #dbeafe',
+    borderTop: '3px solid #17365d',
+    borderRadius: '50%',
+    animation: 'spin 1s linear infinite',
+  },
+
+  errorCard: {
+    maxWidth: '420px',
+    margin: '20px',
+    padding: '30px',
+    backgroundColor: '#ffffff',
+    border: '1px solid #fecaca',
+    borderRadius: '10px',
+    textAlign: 'center',
+    color: '#991b1b',
+  },
 }

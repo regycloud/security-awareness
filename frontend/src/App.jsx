@@ -143,9 +143,9 @@ function AppContent() {
 
       {/* Public simulation route */}
       <Route
-        path="/simulation/email"
-        element={<Simulation />}
-      />
+  path="/update-staff-info"
+  element={<Simulation />}
+/>
 
       {/* Admin login */}
       <Route
