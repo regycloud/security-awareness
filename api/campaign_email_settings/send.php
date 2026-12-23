@@ -82,7 +82,7 @@ function writeSendAudit(
 |--------------------------------------------------------------------------
 */
 
-function createSimulationEmailBody($html, $trackingUrl)
+function createSimulationEmailBody($html, $trackingUrl, $openTrackingUrl)
 {
     $safeUrl = htmlspecialchars(
         $trackingUrl,
@@ -90,47 +90,74 @@ function createSimulationEmailBody($html, $trackingUrl)
         'UTF-8'
     );
 
+    $safeOpenUrl = htmlspecialchars(
+        $openTrackingUrl,
+        ENT_QUOTES | ENT_SUBSTITUTE,
+        'UTF-8'
+    );
+
+    $pixel = '
+        <img
+            src="' . $safeOpenUrl . '"
+            width="1"
+            height="1"
+            alt=""
+            style="width:1px;height:1px;border:0;display:block;"
+        >
+    ';
+
     if (strpos($html, '{{SIMULATION_URL}}') !== false) {
-        return str_replace(
+        $html = str_replace(
             '{{SIMULATION_URL}}',
             $safeUrl,
             $html
         );
-    }
+    } else {
+        $cta = '
+            <table width="100%" cellpadding="0" cellspacing="0"
+                border="0" style="margin:25px 0;">
+                <tr>
+                    <td align="center">
+                        <a href="' . $safeUrl . '"
+                            style="
+                                display:inline-block;
+                                padding:14px 25px;
+                                background-color:#2563eb;
+                                color:#ffffff;
+                                text-decoration:none;
+                                font-size:14px;
+                                font-weight:bold;
+                                border-radius:6px;
+                            ">
+                            PEMBARUAN DATA PEKERJA
+                        </a>
+                    </td>
+                </tr>
+            </table>
+        ';
 
-    $cta = '
-        <table width="100%" cellpadding="0" cellspacing="0"
-            border="0" style="margin:25px 0;">
-            <tr>
-                <td align="center">
-                    <a href="' . $safeUrl . '"
-                        style="
-                            display:inline-block;
-                            padding:14px 25px;
-                            background-color:#2563eb;
-                            color:#ffffff;
-                            text-decoration:none;
-                            font-size:14px;
-                            font-weight:bold;
-                            border-radius:6px;
-                        ">
-                        PEMBARUAN DATA PEKERJA
-                    </a>
-                </td>
-            </tr>
-        </table>
-    ';
+        if (stripos($html, '</body>') !== false) {
+            $html = preg_replace(
+                '/<\/body>/i',
+                $cta . '</body>',
+                $html,
+                1
+            );
+        } else {
+            $html .= $cta;
+        }
+    }
 
     if (stripos($html, '</body>') !== false) {
         return preg_replace(
             '/<\/body>/i',
-            $cta . '</body>',
+            $pixel . '</body>',
             $html,
             1
         );
     }
 
-    return $html . $cta;
+    return $html . $pixel;
 }
 
 function createPlainTextBody($bodyText, $trackingUrl)
@@ -549,8 +576,12 @@ try {
         try {
 
             $trackingUrl = APP_BASE_URL
-                . '/simulation/email?token='
-                . rawurlencode($item['tracking_token']);
+    . '/simulation/email?token='
+    . rawurlencode($item['tracking_token']);
+
+$openTrackingUrl = APP_BASE_URL
+    . '/api/tracking/open.php?token='
+    . rawurlencode($item['tracking_token']);
 
             $mail = createMailer();
 
@@ -560,9 +591,10 @@ try {
             $mail->Subject = $subject;
 
             $mail->Body = createSimulationEmailBody(
-                $templateHtml,
-                $trackingUrl
-            );
+    $templateHtml,
+    $trackingUrl,
+    $openTrackingUrl
+);
 
             $mail->AltBody = createPlainTextBody(
                 $configuration['body_text'] ?? '',
