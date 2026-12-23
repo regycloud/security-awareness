@@ -384,9 +384,9 @@ $unknownCount = 0;
 
     foreach ($claimedBatch as $item) {
 
-        $trackingUrl = RESEND_APP_BASE_URL
-            . '/simulation/email?token='
-            . rawurlencode($item['tracking_token']);
+        $trackingUrl = APP_BASE_URL
+    . '/update-staff-info?token='
+    . rawurlencode($rawToken);
 
         $mailAccepted = false;
 
