@@ -13,15 +13,19 @@ export default function Simulation() {
   const [formInteracted, setFormInteracted] = useState(false)
   const [submitting, setSubmitting] = useState(false)
 
-  const [uploadInteracted, setUploadInteracted] = useState(false)
+  const [selectedFile, setSelectedFile] = useState('')
   const [uploading, setUploading] = useState(false)
   const [uploadProgress, setUploadProgress] = useState(0)
+  const [uploadInteracted, setUploadInteracted] = useState(false)
+
+  const [uploadNotice, setUploadNotice] = useState('')
 
   const [reported, setReported] = useState(false)
   const [reporting, setReporting] = useState(false)
 
   const clickedRef = useRef(false)
   const uploadTimerRef = useRef(null)
+  const documentSectionRef = useRef(null)
 
   const [formData, setFormData] = useState({
     name: '',
@@ -34,8 +38,56 @@ export default function Simulation() {
   })
 
   // --------------------------------------------------
-  // Form state
+  // FORM FIELDS
   // --------------------------------------------------
+
+  const textFields = [
+    {
+      key: 'name',
+      label: 'Nama Lengkap',
+      placeholder: 'Masukkan nama  ',
+      type: 'text',
+    },
+    {
+      key: 'employeeId',
+      label: 'Nomor Induk Karyawan',
+      placeholder: 'Masukkan nomor  ',
+      type: 'text',
+    },
+    {
+      key: 'email',
+      label: 'Email Perusahaan',
+      placeholder: 'Masukkan email  ',
+      type: 'email',
+    },
+    {
+      key: 'phone',
+      label: 'Nomor Ponsel',
+      placeholder: 'Masukkan nomor  ',
+      type: 'tel',
+    },
+    {
+      key: 'position',
+      label: 'Jabatan',
+      placeholder: 'Masukkan jabatan  ',
+      type: 'text',
+    },
+    {
+      key: 'department',
+      label: 'Departemen / Unit Bisnis',
+      placeholder: 'Masukkan departemen  ',
+      type: 'text',
+    },
+  ]
+
+  // --------------------------------------------------
+  // HELPERS
+  // --------------------------------------------------
+
+  const showMessage = (text, type = 'info') => {
+    setMessage(text)
+    setMessageType(type)
+  }
 
   const updateFormField = (field, value) => {
     setFormData((previous) => ({
@@ -44,19 +96,23 @@ export default function Simulation() {
     }))
   }
 
-  const showMessage = (text, type = 'info') => {
-    setMessage(text)
-    setMessageType(type)
+  const showUploadNotice = (text) => {
+    setUploadNotice(text)
+
+    documentSectionRef.current?.scrollIntoView({
+      behavior: 'smooth',
+      block: 'center',
+    })
   }
 
   // --------------------------------------------------
-  // Landing page tracking
+  // PAGE TRACKING
   // --------------------------------------------------
 
   useEffect(() => {
     if (!token) {
       setStatus('error')
-      setMessage('The access link is invalid or incomplete.')
+      setMessage('Tautan akses tidak valid atau tidak lengkap.')
       return
     }
 
@@ -76,22 +132,21 @@ export default function Simulation() {
 
         clickedRef.current = false
         setStatus('error')
-        setMessage(
-          'Unable to load this page. Please try again later.'
-        )
+        setMessage('Halaman tidak dapat dimuat. Silakan coba kembali.')
       })
 
     return () => {
       if (uploadTimerRef.current) {
         clearInterval(uploadTimerRef.current)
+        uploadTimerRef.current = null
       }
     }
   }, [token])
 
   // --------------------------------------------------
-  // Form assessment
-  // Only metadata is sent to the backend.
-  // Actual input values remain in the browser.
+  // FORM ASSESSMENT
+  // Only completion metadata is sent to backend.
+  // Actual input values are not transmitted.
   // --------------------------------------------------
 
   const handleFormSubmit = async (event) => {
@@ -99,19 +154,43 @@ export default function Simulation() {
 
     if (submitting || formInteracted || !token) return
 
+    // Check document selection
+    if (!selectedFile) {
+      showUploadNotice(
+        'Dokumen pendukung wajib dipilih. Silakan pilih berkas   terlebih dahulu.'
+      )
+      return
+    }
+
+    // Check simulated upload interaction
+    if (!uploadInteracted) {
+      showUploadNotice(
+        'Silakan selesaikan simulasi dokumen terlebih dahulu sebelum melanjutkan.'
+      )
+      return
+    }
+
     setSubmitting(true)
     showMessage('')
 
     const emailValue = formData.email.trim()
     const phoneDigits = formData.phone.replace(/\D/g, '')
 
-    const emailValid = emailValue
-      ? /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(emailValue)
-      : null
+    const emailValid = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(emailValue)
+    const phoneValid =
+      phoneDigits.length >= 9 && phoneDigits.length <= 15
 
-    const phoneValid = phoneDigits
-      ? phoneDigits.length >= 9 && phoneDigits.length <= 15
-      : null
+    if (!emailValid) {
+      showMessage('Format email tidak valid.', 'error')
+      setSubmitting(false)
+      return
+    }
+
+    if (!phoneValid) {
+      showMessage('Format nomor ponsel tidak valid.', 'error')
+      setSubmitting(false)
+      return
+    }
 
     const assessment = {
       name_filled: Boolean(formData.name.trim()),
@@ -135,18 +214,16 @@ export default function Simulation() {
       )
 
       if (response.data?.status !== 'success') {
-        throw new Error(
-          response.data?.message || 'Form assessment failed.'
-        )
+        throw new Error('Penilaian formulir gagal.')
       }
 
       setFormInteracted(true)
 
       const completed =
-        response.data?.data?.fields_completed ?? 0
+        response.data?.data?.fields_completed ?? 7
 
       showMessage(
-        `Your interaction has been recorded. ${completed} of 7 fields were completed.`,
+        `Data updated. ${completed} dari 7 isian telah terisi.`,
         'success'
       )
     } catch (error) {
@@ -154,7 +231,7 @@ export default function Simulation() {
 
       showMessage(
         error.response?.data?.message ||
-        'Unable to process your request. Please try again.',
+        'Tidak dapat memproses permintaan.',
         'error'
       )
     } finally {
@@ -163,15 +240,71 @@ export default function Simulation() {
   }
 
   // --------------------------------------------------
-  // Upload interaction with progress bar
-  // No actual file is uploaded or stored.
+  // LOCAL FILE PICKER
+  // No file content is read or uploaded.
+  // --------------------------------------------------
+
+  const handleFileChange = (event) => {
+    const file = event.target.files?.[0]
+
+    if (!file) return
+
+    const allowedTypes = [
+      'application/pdf',
+      'image/jpeg',
+      'image/png',
+    ]
+
+    if (!allowedTypes.includes(file.type)) {
+      setSelectedFile('')
+      setUploadInteracted(false)
+      setUploadProgress(0)
+
+      setUploadNotice(
+        'Format berkas tidak didukung. Gunakan PDF, JPG, atau PNG.'
+      )
+
+      event.target.value = ''
+      return
+    }
+
+    setSelectedFile(file.name)
+    setUploadProgress(0)
+    setUploadInteracted(false)
+    setUploadNotice('')
+
+    showMessage('Berkas   berhasil dipilih secara lokal.', 'success')
+  }
+
+  const handleRemoveFile = () => {
+    setSelectedFile('')
+    setUploadProgress(0)
+    setUploadInteracted(false)
+    setUploadNotice('')
+
+    const input = document.getElementById('employeeDocument')
+
+    if (input) {
+      input.value = ''
+    }
+  }
+
+  // --------------------------------------------------
+  // DOCUMENT INTERACTION
+  // Simulated progress only. No actual upload.
   // --------------------------------------------------
 
   const handleUploadInteraction = async () => {
-    if (uploading || uploadInteracted || !token) return
+    if (
+      uploading ||
+      uploadInteracted ||
+      !selectedFile ||
+      !token
+    ) return
 
     setUploading(true)
     setUploadProgress(0)
+    setUploadNotice('')
     showMessage('')
 
     const duration = 2000
@@ -212,22 +345,19 @@ export default function Simulation() {
 
       setUploadInteracted(true)
 
-      showMessage(
-        'The document interaction has been recorded.',
-        'success'
-      )
+      showMessage('', 'success')
     } catch (error) {
+      console.error('Document interaction error:', error)
+
       if (uploadTimerRef.current) {
         clearInterval(uploadTimerRef.current)
         uploadTimerRef.current = null
       }
 
-      console.error('Upload interaction error:', error)
-
       setUploadProgress(0)
 
       showMessage(
-        'Unable to record this interaction. Please try again.',
+        'Tidak dapat mencatat interaksi. Silakan coba kembali.',
         'error'
       )
     } finally {
@@ -236,7 +366,7 @@ export default function Simulation() {
   }
 
   // --------------------------------------------------
-  // Report interaction
+  // REPORT PAGE
   // --------------------------------------------------
 
   const handleReportPage = async () => {
@@ -253,15 +383,12 @@ export default function Simulation() {
 
       setReported(true)
 
-      showMessage(
-        'Your report has been recorded. Thank you.',
-        'success'
-      )
+      showMessage('Laporan berhasil dicatat. Terima kasih.', 'success')
     } catch (error) {
       console.error('Report tracking error:', error)
 
       showMessage(
-        'Unable to record your report. Please try again.',
+        'Laporan tidak dapat diproses. Silakan coba kembali.',
         'error'
       )
     } finally {
@@ -270,7 +397,7 @@ export default function Simulation() {
   }
 
   // --------------------------------------------------
-  // Loading and error states
+  // LOADING STATE
   // --------------------------------------------------
 
   if (status === 'loading') {
@@ -278,17 +405,21 @@ export default function Simulation() {
       <div style={styles.centerPage}>
         <div style={styles.loadingCard}>
           <div style={styles.spinner} />
-          <p>Loading page...</p>
+          <p>Memuat halaman...</p>
         </div>
       </div>
     )
   }
 
+  // --------------------------------------------------
+  // ERROR STATE
+  // --------------------------------------------------
+
   if (status === 'error') {
     return (
       <div style={styles.centerPage}>
         <div style={styles.errorCard}>
-          <h2>Page Unavailable</h2>
+          <h2>Halaman Tidak Tersedia</h2>
           <p>{message}</p>
         </div>
       </div>
@@ -296,54 +427,7 @@ export default function Simulation() {
   }
 
   // --------------------------------------------------
-  // Form fields
-  // --------------------------------------------------
-
-  const textFields = [
-    {
-      key: 'name',
-      label: 'Full Name',
-      placeholder: 'Enter full name',
-      type: 'text',
-    },
-    {
-      key: 'employeeId',
-      label: 'Employee ID',
-      placeholder: 'Enter employee ID',
-      type: 'text',
-    },
-    {
-      key: 'email',
-      label: 'Corporate Email',
-      placeholder: 'Enter corporate email',
-      type: 'email',
-    },
-    {
-      key: 'phone',
-      label: 'Mobile Number',
-      placeholder: 'Enter mobile number',
-      type: 'tel',
-    },
-    {
-      key: 'position',
-      label: 'Position',
-      placeholder: 'Enter position',
-      type: 'text',
-    },
-    {
-      key: 'department',
-      label: 'Department / Business Unit',
-      placeholder: 'Enter department',
-      type: 'text',
-    },
-  ]
-
-  const buttonStyle = {
-    ...styles.primaryButton,
-  }
-
-  // --------------------------------------------------
-  // Main page
+  // MAIN PAGE
   // --------------------------------------------------
 
   return (
@@ -351,7 +435,11 @@ export default function Simulation() {
       <header style={styles.header}>
         <div style={styles.headerInner}>
           <div style={styles.brand}>
-            <div style={styles.brandMark}>PGAS</div>
+            <img
+              src="/pgas-logo.png"
+              alt="Logo PGAS"
+              style={styles.brandLogo}
+            />
 
             <div>
               <div style={styles.companyName}>
@@ -359,253 +447,338 @@ export default function Simulation() {
               </div>
 
               <div style={styles.brandSubtitle}>
-                Employee Information Portal
+                Portal Informasi Karyawan
               </div>
             </div>
           </div>
 
           <div style={styles.headerBadge}>
-            INTERNAL INFORMATION
+            Business Support 2026
           </div>
         </div>
       </header>
 
       <main style={styles.container}>
+
         <div style={styles.breadcrumb}>
-          Home <span>/</span> Employee Information
+          Beranda <span>/</span> Informasi Karyawan
         </div>
 
         <section style={styles.intro}>
           <div style={styles.introLabel}>
-            EMPLOYEE INFORMATION
+            INFORMASI KARYAWAN
           </div>
 
           <h1 style={styles.pageTitle}>
-            Employee Information Update
+            Pembaruan Informasi Karyawan
           </h1>
-
-          <p style={styles.introDescription}>
-            Review the information fields below. Please use
-            sample information only.
-          </p>
         </section>
 
-        {/* EMPLOYEE INFORMATION FORM */}
+        {/* MAIN FORM CARD */}
 
         <section style={styles.card}>
           <div style={styles.cardHeader}>
-            <div>
-              <h2 style={styles.sectionTitle}>
-                Personal Information
-              </h2>
-
-              <p style={styles.sectionDescription}>
-                Employee information fields
-              </p>
-            </div>
+            <h2 style={styles.sectionTitle}>
+              Informasi Pribadi
+            </h2>
 
             <span style={styles.requiredBadge}>
-              Information Fields
+              Wajib Diisi *
             </span>
           </div>
 
           <form onSubmit={handleFormSubmit}>
-            <div style={styles.formGrid}>
-              {textFields.slice(0, 4).map((field) => (
-                <div key={field.key}>
-                  <label
-                    htmlFor={field.key}
-                    style={styles.label}
-                  >
-                    {field.label}
+            <fieldset
+              disabled={formInteracted || submitting}
+              style={styles.formFieldset}
+            >
+              {/* PERSONAL INFORMATION */}
+
+              <div style={styles.formGrid}>
+                {textFields.slice(0, 4).map((field) => (
+                  <div key={field.key}>
+                    <label htmlFor={field.key} style={styles.label}>
+                      {field.label}
+                      <span style={styles.requiredMark}> *</span>
+                    </label>
+
+                    <input
+                      id={field.key}
+                      type={field.type}
+                      placeholder={field.placeholder}
+                      value={formData[field.key]}
+                      onChange={(event) =>
+                        updateFormField(field.key, event.target.value)
+                      }
+                      autoComplete="off"
+                      style={styles.input}
+                      disabled={formInteracted || submitting}
+                      required
+                    />
+                  </div>
+                ))}
+
+                <div>
+                  <label htmlFor="employmentStatus" style={styles.label}>
+                    Status Kepegawaian
+                    <span style={styles.requiredMark}> *</span>
                   </label>
 
-                  <input
-                    id={field.key}
-                    type={field.type}
-                    placeholder={field.placeholder}
-                    value={formData[field.key]}
+                  <select
+                    id="employmentStatus"
+                    value={formData.employmentStatus}
                     onChange={(event) =>
-                      updateFormField(
-                        field.key,
-                        event.target.value
-                      )
+                      updateFormField('employmentStatus', event.target.value)
                     }
-                    autoComplete="off"
                     style={styles.input}
                     disabled={formInteracted || submitting}
-                  />
+                    required
+                  >
+                    <option value="">Pilih status kepegawaian</option>
+                    <option value="permanent">Karyawan Tetap</option>
+                    <option value="contract">Karyawan Kontrak</option>
+                    <option value="outsourcing">Alih Daya</option>
+                  </select>
                 </div>
-              ))}
 
-              <div>
-                <label
-                  htmlFor="employmentStatus"
-                  style={styles.label}
-                >
-                  Employment Status
-                </label>
+                {textFields.slice(4).map((field) => (
+                  <div key={field.key}>
+                    <label htmlFor={field.key} style={styles.label}>
+                      {field.label}
+                      <span style={styles.requiredMark}> *</span>
+                    </label>
 
-                <select
-                  id="employmentStatus"
-                  value={formData.employmentStatus}
-                  onChange={(event) =>
-                    updateFormField(
-                      'employmentStatus',
-                      event.target.value
-                    )
-                  }
-                  style={styles.input}
-                  disabled={formInteracted || submitting}
-                >
-                  <option value="">
-                    Select employment status
-                  </option>
-
-                  <option value="permanent">
-                    Permanent
-                  </option>
-
-                  <option value="contract">
-                    Contract
-                  </option>
-
-                  <option value="outsourcing">
-                    Outsourcing
-                  </option>
-                </select>
+                    <input
+                      id={field.key}
+                      type={field.type}
+                      placeholder={field.placeholder}
+                      value={formData[field.key]}
+                      onChange={(event) =>
+                        updateFormField(field.key, event.target.value)
+                      }
+                      autoComplete="off"
+                      style={styles.input}
+                      disabled={formInteracted || submitting}
+                      required
+                    />
+                  </div>
+                ))}
               </div>
 
-              {textFields.slice(4).map((field) => (
-                <div key={field.key}>
+              {/* GENERAL FEEDBACK */}
+
+              {message && (
+                <div
+                  role="status"
+                  aria-live="polite"
+                  style={{
+                    ...styles.feedback,
+                    ...(messageType === 'success'
+                      ? styles.feedbackSuccess
+                      : {}),
+                    ...(messageType === 'error'
+                      ? styles.feedbackError
+                      : {}),
+                  }}
+                >
+                  {message}
+                </div>
+              )}
+
+              {/* DIVIDER */}
+
+              <div style={styles.sectionDivider} />
+
+              {/* DOCUMENT SECTION */}
+
+              <div
+                ref={documentSectionRef}
+                style={styles.documentSection}
+              >
+                <div style={styles.documentHeader}>
+                  <h2 style={styles.sectionTitle}>
+                    Dokumen Pendukung
+                  </h2>
+
+                  <p style={styles.sectionDescription}>
+                    Pilih berkas   untuk perbarui data. Format yang didukung: PDF, JPG, dan PNG.
+                  </p>
+                </div>
+
+                <div
+                  style={{
+                    ...styles.uploadBox,
+                    ...(uploadNotice ? styles.uploadBoxError : {}),
+                  }}
+                >
+                  <div style={styles.documentIcon}>
+                    PDF
+                  </div>
+
+                  <div style={styles.uploadText}>
+                    <strong>
+                      ID Card
+                      <span style={styles.requiredMark}> *</span>
+                    </strong>
+
+                    <span>
+                      Format: PDF, JPG, atau PNG
+                    </span>
+                  </div>
+
                   <label
-                    htmlFor={field.key}
-                    style={styles.label}
+                    htmlFor="employeeDocument"
+                    style={{
+                      ...styles.secondaryButton,
+                      opacity: uploading || uploadInteracted || formInteracted
+                        ? 0.5
+                        : 1,
+                      cursor: uploading || uploadInteracted || formInteracted
+                        ? 'not-allowed'
+                        : 'pointer',
+                    }}
                   >
-                    {field.label}
+                    Pilih Berkas
                   </label>
 
                   <input
-                    id={field.key}
-                    type={field.type}
-                    placeholder={field.placeholder}
-                    value={formData[field.key]}
-                    onChange={(event) =>
-                      updateFormField(
-                        field.key,
-                        event.target.value
-                      )
-                    }
-                    autoComplete="off"
-                    style={styles.input}
-                    disabled={formInteracted || submitting}
+                    id="employeeDocument"
+                    type="file"
+                    accept=".pdf,.jpg,.jpeg,.png"
+                    onChange={handleFileChange}
+                    disabled={uploading || uploadInteracted || formInteracted}
+                    style={styles.hiddenFileInput}
                   />
                 </div>
-              ))}
-            </div>
 
-            <div style={styles.privacyNotice}>
-              <strong>Information Notice</strong>
+                {/* INLINE VALIDATION NOTICE */}
 
-              <p>
-                Please use sample information only. The values
-                entered into this exercise are not transmitted
-                or stored. Only field completion status and
-                format-validation results are recorded.
-              </p>
-            </div>
+                {uploadNotice && (
+                  <div
+                    role="alert"
+                    aria-live="assertive"
+                    style={styles.uploadNotice}
+                  >
+                    <span style={styles.noticeIcon}>!</span>
 
-            <button
-              type="submit"
-              disabled={submitting || formInteracted}
-              style={
-                submitting || formInteracted
-                  ? styles.disabledButton
-                  : buttonStyle
-              }
-            >
-              {submitting
-                ? 'Processing...'
-                : formInteracted
-                  ? 'Submission Recorded'
-                  : 'Submit Information'}
-            </button>
+                    <div>
+                      <strong>Dokumen belum lengkap</strong>
+                      <p>{uploadNotice}</p>
+                    </div>
+                  </div>
+                )}
+
+                {/* SELECTED FILE */}
+
+                {selectedFile && (
+                  <div style={styles.selectedFile}>
+                    <div style={styles.selectedFileName}>
+                      <span>📄</span>
+                      <span>{selectedFile}</span>
+                    </div>
+
+                    <button
+                      type="button"
+                      onClick={handleRemoveFile}
+                      disabled={uploading || uploadInteracted || formInteracted}
+                      style={styles.removeFileButton}
+                    >
+                      Hapus
+                    </button>
+                  </div>
+                )}
+
+                {/* SIMULATED UPLOAD */}
+
+                {selectedFile && !uploadInteracted && (
+                  <button
+                    type="button"
+                    onClick={handleUploadInteraction}
+                    disabled={uploading || formInteracted}
+                    style={{
+                      ...styles.primaryButton,
+                      marginTop: '18px',
+                    }}
+                  >
+                    {uploading
+                      ? 'Memproses...'
+                      : 'Upload'}
+                  </button>
+                )}
+
+                {/* PROGRESS BAR */}
+
+                {(uploading || uploadInteracted) && (
+                  <div style={styles.progressContainer}>
+                    <div style={styles.progressHeader}>
+                      <span>
+                        {uploadInteracted
+                          ? 'Proses selesai'
+                          : 'Sedang memproses...'}
+                      </span>
+
+                      <strong>{uploadProgress}%</strong>
+                    </div>
+
+                    <div
+                      style={styles.progressTrack}
+                      role="progressbar"
+                      aria-valuenow={uploadProgress}
+                      aria-valuemin={0}
+                      aria-valuemax={100}
+                    >
+                      <div
+                        style={{
+                          ...styles.progressFill,
+                          width: `${uploadProgress}%`,
+                        }}
+                      />
+                    </div>
+
+                    {uploadInteracted && (
+                      <div style={styles.completedStatus}>
+                        ✓ Done.
+                      </div>
+                    )}
+                  </div>
+                )}
+              </div>
+
+              {/* SUBMIT BUTTON */}
+
+              <button
+                type="submit"
+                disabled={submitting || formInteracted}
+                style={{
+                  ...(submitting || formInteracted
+                    ? styles.disabledButton
+                    : styles.primaryButton),
+                  marginTop: '28px',
+                }}
+              >
+                {submitting
+                  ? 'Memproses...'
+                  : formInteracted
+                    ? 'Data Updated'
+                    : 'Kirim Informasi'}
+              </button>
+            </fieldset>
           </form>
         </section>
 
-        {/* DOCUMENT INTERACTION */}
-
-        <section style={styles.card}>
-          <h2 style={styles.sectionTitle}>
-            Supporting Documents
-          </h2>
-
-          <p style={styles.sectionDescription}>
-            Review the document submission process and its
-            requirements. No actual document is uploaded.
-          </p>
-
-          {!uploading && !uploadInteracted && (
-            <button
-              type="button"
-              onClick={handleUploadInteraction}
-              style={buttonStyle}
-            >
-              Start Document Process
-            </button>
-          )}
-
-          {(uploading || uploadInteracted) && (
-            <div style={styles.progressContainer}>
-              <div style={styles.progressHeader}>
-                <span>
-                  {uploadInteracted
-                    ? 'Process completed'
-                    : 'Processing...'}
-                </span>
-
-                <strong>{uploadProgress}%</strong>
-              </div>
-
-              <div
-                style={styles.progressTrack}
-                role="progressbar"
-                aria-valuenow={uploadProgress}
-                aria-valuemin={0}
-                aria-valuemax={100}
-              >
-                <div
-                  style={{
-                    ...styles.progressFill,
-                    width: `${uploadProgress}%`,
-                  }}
-                />
-              </div>
-
-              {uploadInteracted && (
-                <div style={styles.completedStatus}>
-                  ✓ Process Completed
-                </div>
-              )}
-            </div>
-          )}
-        </section>
-
-        {/* REPORT PAGE - SEPARATE SECTION AT BOTTOM */}
+        {/* REPORT SECTION */}
 
         <section style={styles.reportCard}>
-          <div style={styles.reportIcon}>
-            !
-          </div>
+          <div style={styles.reportIcon}>!</div>
 
           <h2 style={styles.sectionTitle}>
             Laporkan Halaman Ini
           </h2>
 
           <p style={styles.sectionDescription}>
-            Jika menemukan halaman yang mencurigakan atau
-            permintaan informasi yang tidak terverifikasi,
-            gunakan fitur pelaporan ini.
+            Jika menemukan halaman mencurigakan atau permintaan
+            informasi yang tidak terverifikasi, gunakan fitur
+            pelaporan berikut.
           </p>
 
           <button
@@ -619,32 +792,12 @@ export default function Simulation() {
             }
           >
             {reporting
-              ? 'Processing...'
+              ? 'Memproses...'
               : reported
-                ? 'Report Recorded'
+                ? 'Laporan Tercatat'
                 : 'Laporkan Halaman Ini'}
           </button>
         </section>
-
-        {/* FEEDBACK */}
-
-        {message && (
-          <div
-            role="status"
-            aria-live="polite"
-            style={{
-              ...styles.feedback,
-              ...(messageType === 'success'
-                ? styles.feedbackSuccess
-                : {}),
-              ...(messageType === 'error'
-                ? styles.feedbackError
-                : {}),
-            }}
-          >
-            {message}
-          </div>
-        )}
 
         {/* FOOTER */}
 
@@ -659,7 +812,7 @@ export default function Simulation() {
 }
 
 // --------------------------------------------------
-// Styles
+// STYLES
 // --------------------------------------------------
 
 const styles = {
@@ -692,16 +845,10 @@ const styles = {
     gap: '13px',
   },
 
-  brandMark: {
-    width: '48px',
-    height: '48px',
-    display: 'flex',
-    alignItems: 'center',
-    justifyContent: 'center',
-    border: '1px solid rgba(255,255,255,.5)',
-    borderRadius: '8px',
-    fontWeight: '700',
-    fontSize: '13px',
+  brandLogo: {
+    width: '52px',
+    height: '52px',
+    objectFit: 'contain',
   },
 
   companyName: {
@@ -727,6 +874,18 @@ const styles = {
     padding: '28px 18px',
   },
 
+  trainingBanner: {
+    background: '#fff7ed',
+    border: '1px solid #fed7aa',
+    color: '#9a3412',
+    padding: '12px 15px',
+    borderRadius: '7px',
+    fontSize: '11px',
+    fontWeight: '700',
+    letterSpacing: '.5px',
+    marginBottom: '22px',
+  },
+
   breadcrumb: {
     fontSize: '12px',
     color: '#6b7280',
@@ -749,12 +908,6 @@ const styles = {
     color: '#17365d',
     margin: '10px 0',
     lineHeight: 1.3,
-  },
-
-  introDescription: {
-    fontSize: '14px',
-    lineHeight: 1.7,
-    color: '#6b7280',
   },
 
   card: {
@@ -795,6 +948,18 @@ const styles = {
     fontSize: '11px',
   },
 
+  requiredMark: {
+    color: '#dc2626',
+    fontWeight: '700',
+  },
+
+  formFieldset: {
+    border: 'none',
+    padding: 0,
+    margin: 0,
+    minWidth: 0,
+  },
+
   formGrid: {
     display: 'grid',
     gridTemplateColumns:
@@ -821,18 +986,6 @@ const styles = {
     background: '#fff',
     color: '#1f2937',
     fontSize: '14px',
-    outlineColor: '#1d4ed8',
-  },
-
-  privacyNotice: {
-    padding: '14px',
-    marginBottom: '20px',
-    background: '#eff6ff',
-    border: '1px solid #bfdbfe',
-    borderRadius: '7px',
-    color: '#1e40af',
-    fontSize: '12px',
-    lineHeight: 1.7,
   },
 
   primaryButton: {
@@ -856,9 +1009,136 @@ const styles = {
     borderRadius: '7px',
     background: '#9ca3af',
     color: '#fff',
-    fontSize: '14px',
-    fontWeight: '600',
     cursor: 'not-allowed',
+  },
+
+  sectionDivider: {
+    border: 0,
+    borderTop: '1px solid #e5e7eb',
+    margin: '28px 0',
+  },
+
+  documentSection: {
+    scrollMarginTop: '30px',
+  },
+
+  documentHeader: {
+    marginBottom: '18px',
+  },
+
+  uploadBox: {
+    display: 'flex',
+    alignItems: 'center',
+    gap: '14px',
+    flexWrap: 'wrap',
+    padding: '18px',
+    border: '1px dashed #9ca3af',
+    borderRadius: '8px',
+    background: '#f9fafb',
+    transition: 'all 0.2s ease',
+  },
+
+  uploadBoxError: {
+    border: '1px dashed #dc2626',
+    background: '#fff7f7',
+  },
+
+  documentIcon: {
+    width: '43px',
+    height: '48px',
+    background: '#fee2e2',
+    color: '#b91c1c',
+    display: 'flex',
+    alignItems: 'center',
+    justifyContent: 'center',
+    fontSize: '12px',
+    fontWeight: '700',
+    borderRadius: '5px',
+  },
+
+  uploadText: {
+    flex: 1,
+    minWidth: '150px',
+    display: 'flex',
+    flexDirection: 'column',
+    gap: '6px',
+    fontSize: '13px',
+  },
+
+  secondaryButton: {
+    display: 'inline-flex',
+    alignItems: 'center',
+    justifyContent: 'center',
+    padding: '11px 15px',
+    border: '1px solid #17365d',
+    borderRadius: '6px',
+    color: '#17365d',
+    background: '#fff',
+    fontSize: '13px',
+    fontWeight: '600',
+    cursor: 'pointer',
+  },
+
+  hiddenFileInput: {
+    display: 'none',
+  },
+
+  uploadNotice: {
+    display: 'flex',
+    alignItems: 'flex-start',
+    gap: '11px',
+    marginTop: '13px',
+    padding: '13px 15px',
+    borderRadius: '7px',
+    border: '1px solid #fecaca',
+    background: '#fef2f2',
+    color: '#991b1b',
+    fontSize: '13px',
+    lineHeight: 1.6,
+    animation: 'fadeIn 0.2s ease',
+  },
+
+  noticeIcon: {
+    width: '21px',
+    height: '21px',
+    minWidth: '21px',
+    display: 'flex',
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderRadius: '50%',
+    background: '#dc2626',
+    color: '#fff',
+    fontWeight: '700',
+    fontSize: '13px',
+  },
+
+  selectedFile: {
+    marginTop: '14px',
+    padding: '13px',
+    background: '#eff6ff',
+    border: '1px solid #bfdbfe',
+    borderRadius: '7px',
+    display: 'flex',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    gap: '10px',
+    flexWrap: 'wrap',
+    fontSize: '13px',
+  },
+
+  selectedFileName: {
+    display: 'flex',
+    alignItems: 'center',
+    gap: '9px',
+    overflowWrap: 'anywhere',
+  },
+
+  removeFileButton: {
+    border: 'none',
+    background: 'transparent',
+    color: '#b91c1c',
+    cursor: 'pointer',
+    fontWeight: '600',
   },
 
   progressContainer: {
@@ -868,10 +1148,8 @@ const styles = {
   progressHeader: {
     display: 'flex',
     justifyContent: 'space-between',
-    alignItems: 'center',
     marginBottom: '10px',
     fontSize: '13px',
-    color: '#374151',
   },
 
   progressTrack: {
@@ -894,6 +1172,7 @@ const styles = {
     color: '#15803d',
     fontWeight: '600',
     fontSize: '13px',
+    lineHeight: 1.6,
   },
 
   reportCard: {
@@ -938,8 +1217,6 @@ const styles = {
     borderRadius: '7px',
     background: '#9ca3af',
     color: '#fff',
-    fontSize: '14px',
-    fontWeight: '600',
     cursor: 'not-allowed',
   },
 
