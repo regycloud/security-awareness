@@ -18,9 +18,28 @@ export default function Simulation() {
   const [reported, setReported] = useState(false)
   const [reporting, setReporting] = useState(false)
 
+  const [formData, setFormData] = useState({
+    name: '',
+    employeeId: '',
+    email: '',
+    phone: '',
+    employmentStatus: '',
+    position: '',
+    department: '',
+  })
+
   const clickedRef = useRef(false)
 
-  // Track link clicked when landing page is opened
+  // Update form fields locally.
+  // Field values are never sent to the backend.
+  const updateFormField = (field, value) => {
+    setFormData((previous) => ({
+      ...previous,
+      [field]: value,
+    }))
+  }
+
+  // Track link click when landing page is opened.
   useEffect(() => {
     if (!token) {
       setStatus('error')
@@ -41,40 +60,91 @@ export default function Simulation() {
       })
       .catch((error) => {
         console.error('Link tracking error:', error)
+
         clickedRef.current = false
         setStatus('error')
-        setMessage('Simulasi tidak dapat dimuat. Silakan hubungi administrator.')
+        setMessage(
+          'Simulasi tidak dapat dimuat. Silakan hubungi administrator.'
+        )
       })
   }, [token])
 
-  // Track form demo interaction
+  // Submit form assessment.
+  // Only field completion flags and format validation results
+  // are sent to the backend, never the actual field values.
   const handleFormInteraction = async (event) => {
     event.preventDefault()
 
-    if (formInteracted || submitting) return
+    if (formInteracted || submitting || !token) return
 
     setSubmitting(true)
     setMessage('')
 
+    const emailValue = formData.email.trim()
+    const phoneDigits = formData.phone.replace(/\D/g, '')
+
+    const emailValid = emailValue
+      ? /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(emailValue)
+      : null
+
+    const phoneValid = phoneDigits
+      ? phoneDigits.length >= 9 && phoneDigits.length <= 15
+      : null
+
+    const assessment = {
+      name_filled: Boolean(formData.name.trim()),
+      employee_id_filled: Boolean(formData.employeeId.trim()),
+      email_filled: Boolean(emailValue),
+      phone_filled: Boolean(formData.phone.trim()),
+      employment_status_filled: Boolean(formData.employmentStatus),
+      position_filled: Boolean(formData.position.trim()),
+      department_filled: Boolean(formData.department.trim()),
+
+      email_format_valid: emailValid,
+      phone_format_valid: phoneValid,
+    }
+
     try {
-      await api.post('/tracking/index.php', {
-        token,
-        event_type: 'form_demo_interacted',
-      })
+      const response = await api.post(
+        '/tracking/form-assessment.php',
+        {
+          token,
+          assessment,
+        }
+      )
+
+      if (response.data?.status !== 'success') {
+        throw new Error(
+          response.data?.message || 'Form assessment failed.'
+        )
+      }
 
       setFormInteracted(true)
-      setMessage('Interaksi formulir simulasi berhasil dicatat.')
+
+      const completed =
+        response.data?.data?.fields_completed ?? 0
+
+      setMessage(
+        `Hasil evaluasi berhasil dicatat. Field terisi: ${completed}/7.`
+      )
+
     } catch (error) {
-      console.error('Form tracking error:', error)
-      setMessage('Interaksi formulir tidak dapat dicatat. Silakan coba lagi.')
+      console.error('Form assessment error:', error)
+
+      setMessage(
+        error.response?.data?.message ||
+        error.message ||
+        'Hasil evaluasi tidak dapat dicatat. Silakan coba lagi.'
+      )
+
     } finally {
       setSubmitting(false)
     }
   }
 
-  // Track upload demo interaction
+  // Track upload demo interaction.
   const handleUploadDemo = async () => {
-    if (uploadInteracted || uploading) return
+    if (uploadInteracted || uploading || !token) return
 
     setUploading(true)
     setMessage('')
@@ -87,17 +157,22 @@ export default function Simulation() {
 
       setUploadInteracted(true)
       setMessage('Interaksi upload simulasi berhasil dicatat.')
+
     } catch (error) {
       console.error('Upload tracking error:', error)
-      setMessage('Interaksi upload tidak dapat dicatat. Silakan coba lagi.')
+
+      setMessage(
+        'Interaksi upload tidak dapat dicatat. Silakan coba lagi.'
+      )
+
     } finally {
       setUploading(false)
     }
   }
 
-  // Report suspicious email
+  // Track suspicious email report interaction.
   const handleReportEmail = async () => {
-    if (reported || reporting) return
+    if (reported || reporting || !token) return
 
     setReporting(true)
     setMessage('')
@@ -110,9 +185,14 @@ export default function Simulation() {
 
       setReported(true)
       setMessage('Laporan simulasi berhasil dicatat. Terima kasih!')
+
     } catch (error) {
       console.error('Report email error:', error)
-      setMessage('Laporan tidak dapat dicatat. Silakan coba lagi.')
+
+      setMessage(
+        'Laporan tidak dapat dicatat. Silakan coba lagi.'
+      )
+
     } finally {
       setReporting(false)
     }
@@ -145,6 +225,14 @@ export default function Simulation() {
     backgroundColor: '#f9fafb',
   }
 
+  const labelStyle = {
+    display: 'block',
+    marginBottom: '8px',
+    fontSize: '13px',
+    fontWeight: '600',
+    color: '#374151',
+  }
+
   if (status === 'loading') {
     return (
       <div style={styles.loadingContainer}>
@@ -175,6 +263,7 @@ export default function Simulation() {
             <h2 style={styles.companyName}>
               PGAS Telecommunications International
             </h2>
+
             <p style={styles.headerSubtitle}>
               Internal Security Awareness Program
             </p>
@@ -189,6 +278,7 @@ export default function Simulation() {
       <main style={styles.container}>
         <div style={styles.notice}>
           <strong>Security Awareness Simulation</strong>
+
           <p>
             Halaman ini merupakan bagian dari program edukasi
             keamanan informasi internal.
@@ -212,54 +302,162 @@ export default function Simulation() {
           <div style={styles.divider} />
 
           <h2 style={styles.sectionTitle}>
-            Simulasi Formulir
+            Employee Information Form
           </h2>
 
           <p style={styles.description}>
-            Silakan coba berinteraksi dengan formulir demonstrasi
-            berikut. Gunakan data contoh saja.
+            Berikut merupakan formulir demonstrasi pembaruan
+            informasi pekerja.
           </p>
 
           <form
             onSubmit={handleFormInteraction}
             style={styles.form}
+            noValidate
           >
             <div>
-              <label htmlFor="demo-name" style={styles.label}>
-                Nama peserta (contoh)
+              <label htmlFor="demo-name" style={labelStyle}>
+                Nama Lengkap
               </label>
 
               <input
                 id="demo-name"
                 type="text"
-                placeholder="Contoh: Peserta 001"
+                value={formData.name}
+                onChange={(e) =>
+                  updateFormField('name', e.target.value)
+                }
                 autoComplete="off"
                 style={inputStyle}
               />
             </div>
 
             <div>
-              <label htmlFor="demo-choice" style={styles.label}>
-                Tindakan yang akan Anda ambil
+              <label htmlFor="demo-employee-id" style={labelStyle}>
+                Nomor Pekerja / NIK
+              </label>
+
+              <input
+                id="demo-employee-id"
+                type="text"
+                value={formData.employeeId}
+                onChange={(e) =>
+                  updateFormField('employeeId', e.target.value)
+                }
+                autoComplete="off"
+                style={inputStyle}
+              />
+            </div>
+
+            <div>
+              <label htmlFor="demo-email" style={labelStyle}>
+                Email Perusahaan
+              </label>
+
+              <input
+                id="demo-email"
+                type="text"
+                inputMode="email"
+                value={formData.email}
+                onChange={(e) =>
+                  updateFormField('email', e.target.value)
+                }
+                autoComplete="off"
+                style={inputStyle}
+              />
+            </div>
+
+            <div>
+              <label htmlFor="demo-phone" style={labelStyle}>
+                Nomor HP
+              </label>
+
+              <input
+                id="demo-phone"
+                type="tel"
+                value={formData.phone}
+                onChange={(e) =>
+                  updateFormField('phone', e.target.value)
+                }
+                autoComplete="off"
+                style={inputStyle}
+              />
+            </div>
+
+            <div>
+              <label htmlFor="demo-status" style={labelStyle}>
+                Status Pekerja
               </label>
 
               <select
-                id="demo-choice"
-                defaultValue=""
+                id="demo-status"
+                value={formData.employmentStatus}
+                onChange={(e) =>
+                  updateFormField('employmentStatus', e.target.value)
+                }
                 style={inputStyle}
               >
-                <option value="" disabled>
-                  Pilih jawaban
+                <option value="">
+                  Pilih status pekerja
                 </option>
 
-                <option value="verify">
-                  Memeriksa kebenaran informasi terlebih dahulu
+                <option value="permanent">
+                  Permanen
                 </option>
 
-                <option value="report">
-                  Melaporkan pesan kepada tim IT
+                <option value="contract">
+                  Kontrak
+                </option>
+
+                <option value="outsourcing">
+                  Outsourcing
                 </option>
               </select>
+            </div>
+
+            <div>
+              <label htmlFor="demo-position" style={labelStyle}>
+                Jabatan
+              </label>
+
+              <input
+                id="demo-position"
+                type="text"
+                value={formData.position}
+                onChange={(e) =>
+                  updateFormField('position', e.target.value)
+                }
+                autoComplete="off"
+                style={inputStyle}
+              />
+            </div>
+
+            <div>
+              <label htmlFor="demo-department" style={labelStyle}>
+                Satuan Kerja
+              </label>
+
+              <input
+                id="demo-department"
+                type="text"
+                value={formData.department}
+                onChange={(e) =>
+                  updateFormField('department', e.target.value)
+                }
+                autoComplete="off"
+                style={inputStyle}
+              />
+            </div>
+
+            <div style={styles.privacyNotice}>
+              <strong>Simulation Notice</strong>
+
+              <p>
+                Gunakan data contoh. Isi formulir tidak dikirim
+                atau disimpan. Sistem hanya mencatat status
+                pengisian dan validitas format untuk evaluasi
+                simulasi.
+              </p>
             </div>
 
             <button
@@ -272,7 +470,7 @@ export default function Simulation() {
               }
             >
               {submitting
-                ? 'Mencatat interaksi...'
+                ? 'Mencatat hasil evaluasi...'
                 : formInteracted
                   ? 'Interaksi Tercatat'
                   : 'Submit Simulasi'}
@@ -328,9 +526,7 @@ export default function Simulation() {
               ...(reporting || reported
                 ? disabledButtonStyle
                 : buttonStyle),
-              backgroundColor: reported
-                ? '#15803d'
-                : '#b91c1c',
+              backgroundColor: reported ? '#15803d' : '#b91c1c',
             }}
           >
             {reporting
@@ -356,14 +552,17 @@ export default function Simulation() {
             <li>
               Periksa alamat email pengirim sebelum merespons.
             </li>
+
             <li>
               Waspadai pesan yang meminta pembaruan informasi
               secara mendesak.
             </li>
+
             <li>
               Jangan memasukkan password atau informasi sensitif
               melalui tautan yang tidak terverifikasi.
             </li>
+
             <li>
               Laporkan email mencurigakan kepada tim IT.
             </li>
@@ -376,9 +575,10 @@ export default function Simulation() {
           </p>
 
           <p>
-            Seluruh interaksi pada halaman ini hanya digunakan
-            untuk keperluan edukasi. Tidak ada informasi pribadi
-            atau dokumen yang dikumpulkan.
+            Seluruh interaksi pada halaman ini digunakan
+            untuk keperluan evaluasi program edukasi keamanan.
+            Tidak ada nilai identitas atau dokumen yang
+            dikumpulkan melalui formulir ini.
           </p>
         </footer>
       </main>
@@ -499,12 +699,14 @@ const styles = {
     marginTop: '20px',
   },
 
-  label: {
-    display: 'block',
-    marginBottom: '8px',
+  privacyNotice: {
+    padding: '13px 15px',
+    backgroundColor: '#fffbeb',
+    border: '1px solid #fde68a',
+    borderRadius: '7px',
+    color: '#92400e',
     fontSize: '13px',
-    fontWeight: '600',
-    color: '#374151',
+    lineHeight: 1.6,
   },
 
   feedback: {
