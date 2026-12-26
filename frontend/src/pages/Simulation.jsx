@@ -8,17 +8,20 @@ export default function Simulation() {
 
   const [status, setStatus] = useState('loading')
   const [message, setMessage] = useState('')
+  const [messageType, setMessageType] = useState('info')
 
   const [formInteracted, setFormInteracted] = useState(false)
   const [submitting, setSubmitting] = useState(false)
 
   const [uploadInteracted, setUploadInteracted] = useState(false)
   const [uploading, setUploading] = useState(false)
+  const [uploadProgress, setUploadProgress] = useState(0)
 
   const [reported, setReported] = useState(false)
   const [reporting, setReporting] = useState(false)
 
   const clickedRef = useRef(false)
+  const uploadTimerRef = useRef(null)
 
   const [formData, setFormData] = useState({
     name: '',
@@ -30,6 +33,10 @@ export default function Simulation() {
     department: '',
   })
 
+  // --------------------------------------------------
+  // Form state
+  // --------------------------------------------------
+
   const updateFormField = (field, value) => {
     setFormData((previous) => ({
       ...previous,
@@ -37,7 +44,15 @@ export default function Simulation() {
     }))
   }
 
-  // Record landing-page visit.
+  const showMessage = (text, type = 'info') => {
+    setMessage(text)
+    setMessageType(type)
+  }
+
+  // --------------------------------------------------
+  // Landing page tracking
+  // --------------------------------------------------
+
   useEffect(() => {
     if (!token) {
       setStatus('error')
@@ -57,21 +72,35 @@ export default function Simulation() {
         setStatus('success')
       })
       .catch((error) => {
-        console.error('Tracking error:', error)
+        console.error('Link tracking error:', error)
+
         clickedRef.current = false
         setStatus('error')
-        setMessage('Unable to load the page. Please try again later.')
+        setMessage(
+          'Unable to load this page. Please try again later.'
+        )
       })
+
+    return () => {
+      if (uploadTimerRef.current) {
+        clearInterval(uploadTimerRef.current)
+      }
+    }
   }, [token])
 
-  // Record form completion metadata only.
+  // --------------------------------------------------
+  // Form assessment
+  // Only metadata is sent to the backend.
+  // Actual input values remain in the browser.
+  // --------------------------------------------------
+
   const handleFormSubmit = async (event) => {
     event.preventDefault()
 
     if (submitting || formInteracted || !token) return
 
     setSubmitting(true)
-    setMessage('')
+    showMessage('')
 
     const emailValue = formData.email.trim()
     const phoneDigits = formData.phone.replace(/\D/g, '')
@@ -106,7 +135,9 @@ export default function Simulation() {
       )
 
       if (response.data?.status !== 'success') {
-        throw new Error('Unable to record form assessment.')
+        throw new Error(
+          response.data?.message || 'Form assessment failed.'
+        )
       }
 
       setFormInteracted(true)
@@ -114,50 +145,105 @@ export default function Simulation() {
       const completed =
         response.data?.data?.fields_completed ?? 0
 
-      setMessage(
-        `Your interaction has been recorded. ${completed} of 7 fields were completed.`
+      showMessage(
+        `Your interaction has been recorded. ${completed} of 7 fields were completed.`,
+        'success'
       )
     } catch (error) {
       console.error('Form assessment error:', error)
 
-      setMessage(
+      showMessage(
         error.response?.data?.message ||
-        'Unable to process your request. Please try again.'
+        'Unable to process your request. Please try again.',
+        'error'
       )
     } finally {
       setSubmitting(false)
     }
   }
 
-  // Record document-request interaction.
+  // --------------------------------------------------
+  // Upload interaction with progress bar
+  // No actual file is uploaded or stored.
+  // --------------------------------------------------
+
   const handleUploadInteraction = async () => {
     if (uploading || uploadInteracted || !token) return
 
     setUploading(true)
-    setMessage('')
+    setUploadProgress(0)
+    showMessage('')
+
+    const duration = 2000
+    const intervalTime = 40
+    const totalSteps = duration / intervalTime
+
+    let currentStep = 0
+
+    const animationPromise = new Promise((resolve) => {
+      uploadTimerRef.current = setInterval(() => {
+        currentStep++
+
+        const progress = Math.min(
+          Math.round((currentStep / totalSteps) * 100),
+          100
+        )
+
+        setUploadProgress(progress)
+
+        if (progress >= 100) {
+          clearInterval(uploadTimerRef.current)
+          uploadTimerRef.current = null
+          resolve()
+        }
+      }, intervalTime)
+    })
 
     try {
-      await api.post('/tracking/index.php', {
+      const trackingPromise = api.post('/tracking/index.php', {
         token,
         event_type: 'upload_demo_interacted',
       })
 
+      await Promise.all([
+        animationPromise,
+        trackingPromise,
+      ])
+
       setUploadInteracted(true)
-      setMessage('Your interaction has been recorded.')
+
+      showMessage(
+        'The document interaction has been recorded.',
+        'success'
+      )
     } catch (error) {
-      console.error('Document interaction error:', error)
-      setMessage('Unable to record your interaction. Please retry.')
+      if (uploadTimerRef.current) {
+        clearInterval(uploadTimerRef.current)
+        uploadTimerRef.current = null
+      }
+
+      console.error('Upload interaction error:', error)
+
+      setUploadProgress(0)
+
+      showMessage(
+        'Unable to record this interaction. Please try again.',
+        'error'
+      )
     } finally {
       setUploading(false)
     }
   }
 
-  // Record suspicious-email report interaction.
-  const handleReportEmail = async () => {
+  // --------------------------------------------------
+  // Report interaction
+  // --------------------------------------------------
+
+  const handleReportPage = async () => {
     if (reporting || reported || !token) return
 
     setReporting(true)
-    setMessage('')
+    showMessage('')
 
     try {
       await api.post('/tracking/index.php', {
@@ -166,21 +252,33 @@ export default function Simulation() {
       })
 
       setReported(true)
-      setMessage('Your report has been recorded. Thank you.')
+
+      showMessage(
+        'Your report has been recorded. Thank you.',
+        'success'
+      )
     } catch (error) {
-      console.error('Report error:', error)
-      setMessage('Unable to record your report. Please retry.')
+      console.error('Report tracking error:', error)
+
+      showMessage(
+        'Unable to record your report. Please try again.',
+        'error'
+      )
     } finally {
       setReporting(false)
     }
   }
+
+  // --------------------------------------------------
+  // Loading and error states
+  // --------------------------------------------------
 
   if (status === 'loading') {
     return (
       <div style={styles.centerPage}>
         <div style={styles.loadingCard}>
           <div style={styles.spinner} />
-          <p>Loading employee information page...</p>
+          <p>Loading page...</p>
         </div>
       </div>
     )
@@ -197,76 +295,56 @@ export default function Simulation() {
     )
   }
 
-  const inputStyle = (hasError = false) => ({
-    width: '100%',
-    boxSizing: 'border-box',
-    minHeight: '46px',
-    padding: '11px 13px',
-    border: `1px solid ${hasError ? '#dc2626' : '#d1d5db'}`,
-    borderRadius: '7px',
-    background: '#fff',
-    color: '#1f2937',
-    fontSize: '14px',
-    outlineColor: '#1d4ed8',
-  })
+  // --------------------------------------------------
+  // Form fields
+  // --------------------------------------------------
 
-  const buttonStyle = {
-    width: '100%',
-    minHeight: '46px',
-    padding: '12px 18px',
-    border: 'none',
-    borderRadius: '7px',
-    background: '#17365d',
-    color: '#fff',
-    fontSize: '14px',
-    fontWeight: '600',
-    cursor: 'pointer',
-  }
-
-  const disabledButtonStyle = {
-    ...buttonStyle,
-    background: '#9ca3af',
-    cursor: 'not-allowed',
-  }
-
-  const fields = [
+  const textFields = [
     {
       key: 'name',
       label: 'Full Name',
-      type: 'text',
       placeholder: 'Enter full name',
+      type: 'text',
     },
     {
       key: 'employeeId',
       label: 'Employee ID',
-      type: 'text',
       placeholder: 'Enter employee ID',
+      type: 'text',
     },
     {
       key: 'email',
       label: 'Corporate Email',
+      placeholder: 'Enter corporate email',
       type: 'email',
-      placeholder: 'name@company.com',
     },
     {
       key: 'phone',
       label: 'Mobile Number',
-      type: 'tel',
       placeholder: 'Enter mobile number',
+      type: 'tel',
     },
     {
       key: 'position',
       label: 'Position',
-      type: 'text',
       placeholder: 'Enter position',
+      type: 'text',
     },
     {
       key: 'department',
       label: 'Department / Business Unit',
-      type: 'text',
       placeholder: 'Enter department',
+      type: 'text',
     },
   ]
+
+  const buttonStyle = {
+    ...styles.primaryButton,
+  }
+
+  // --------------------------------------------------
+  // Main page
+  // --------------------------------------------------
 
   return (
     <div style={styles.page}>
@@ -274,17 +352,19 @@ export default function Simulation() {
         <div style={styles.headerInner}>
           <div style={styles.brand}>
             <div style={styles.brandMark}>PGAS</div>
+
             <div>
               <div style={styles.companyName}>
                 PGAS Telecommunications International
               </div>
+
               <div style={styles.brandSubtitle}>
                 Employee Information Portal
               </div>
             </div>
           </div>
 
-          <div style={styles.headerRight}>
+          <div style={styles.headerBadge}>
             INTERNAL INFORMATION
           </div>
         </div>
@@ -300,15 +380,17 @@ export default function Simulation() {
             EMPLOYEE INFORMATION
           </div>
 
-          <h1 style={styles.title}>
+          <h1 style={styles.pageTitle}>
             Employee Information Update
           </h1>
 
-          <p style={styles.introText}>
-            Review the employee information fields below.
-            Please use sample information for this exercise.
+          <p style={styles.introDescription}>
+            Review the information fields below. Please use
+            sample information only.
           </p>
         </section>
+
+        {/* EMPLOYEE INFORMATION FORM */}
 
         <section style={styles.card}>
           <div style={styles.cardHeader}>
@@ -316,19 +398,20 @@ export default function Simulation() {
               <h2 style={styles.sectionTitle}>
                 Personal Information
               </h2>
+
               <p style={styles.sectionDescription}>
                 Employee information fields
               </p>
             </div>
 
             <span style={styles.requiredBadge}>
-              Required fields
+              Information Fields
             </span>
           </div>
 
           <form onSubmit={handleFormSubmit}>
             <div style={styles.formGrid}>
-              {fields.slice(0, 4).map((field) => (
+              {textFields.slice(0, 4).map((field) => (
                 <div key={field.key}>
                   <label
                     htmlFor={field.key}
@@ -343,10 +426,14 @@ export default function Simulation() {
                     placeholder={field.placeholder}
                     value={formData[field.key]}
                     onChange={(event) =>
-                      updateFormField(field.key, event.target.value)
+                      updateFormField(
+                        field.key,
+                        event.target.value
+                      )
                     }
                     autoComplete="off"
-                    style={inputStyle()}
+                    style={styles.input}
+                    disabled={formInteracted || submitting}
                   />
                 </div>
               ))}
@@ -368,16 +455,28 @@ export default function Simulation() {
                       event.target.value
                     )
                   }
-                  style={inputStyle()}
+                  style={styles.input}
+                  disabled={formInteracted || submitting}
                 >
-                  <option value="">Select employment status</option>
-                  <option value="permanent">Permanent</option>
-                  <option value="contract">Contract</option>
-                  <option value="outsourcing">Outsourcing</option>
+                  <option value="">
+                    Select employment status
+                  </option>
+
+                  <option value="permanent">
+                    Permanent
+                  </option>
+
+                  <option value="contract">
+                    Contract
+                  </option>
+
+                  <option value="outsourcing">
+                    Outsourcing
+                  </option>
                 </select>
               </div>
 
-              {fields.slice(4).map((field) => (
+              {textFields.slice(4).map((field) => (
                 <div key={field.key}>
                   <label
                     htmlFor={field.key}
@@ -392,10 +491,14 @@ export default function Simulation() {
                     placeholder={field.placeholder}
                     value={formData[field.key]}
                     onChange={(event) =>
-                      updateFormField(field.key, event.target.value)
+                      updateFormField(
+                        field.key,
+                        event.target.value
+                      )
                     }
                     autoComplete="off"
-                    style={inputStyle()}
+                    style={styles.input}
+                    disabled={formInteracted || submitting}
                   />
                 </div>
               ))}
@@ -403,6 +506,7 @@ export default function Simulation() {
 
             <div style={styles.privacyNotice}>
               <strong>Information Notice</strong>
+
               <p>
                 Please use sample information only. The values
                 entered into this exercise are not transmitted
@@ -416,7 +520,7 @@ export default function Simulation() {
               disabled={submitting || formInteracted}
               style={
                 submitting || formInteracted
-                  ? disabledButtonStyle
+                  ? styles.disabledButton
                   : buttonStyle
               }
             >
@@ -429,93 +533,134 @@ export default function Simulation() {
           </form>
         </section>
 
+        {/* DOCUMENT INTERACTION */}
+
         <section style={styles.card}>
           <h2 style={styles.sectionTitle}>
             Supporting Documents
           </h2>
 
           <p style={styles.sectionDescription}>
-            Review document requests carefully and verify
-            the destination before sharing company files.
+            Review the document submission process and its
+            requirements. No actual document is uploaded.
+          </p>
+
+          {!uploading && !uploadInteracted && (
+            <button
+              type="button"
+              onClick={handleUploadInteraction}
+              style={buttonStyle}
+            >
+              Start Document Process
+            </button>
+          )}
+
+          {(uploading || uploadInteracted) && (
+            <div style={styles.progressContainer}>
+              <div style={styles.progressHeader}>
+                <span>
+                  {uploadInteracted
+                    ? 'Process completed'
+                    : 'Processing...'}
+                </span>
+
+                <strong>{uploadProgress}%</strong>
+              </div>
+
+              <div
+                style={styles.progressTrack}
+                role="progressbar"
+                aria-valuenow={uploadProgress}
+                aria-valuemin={0}
+                aria-valuemax={100}
+              >
+                <div
+                  style={{
+                    ...styles.progressFill,
+                    width: `${uploadProgress}%`,
+                  }}
+                />
+              </div>
+
+              {uploadInteracted && (
+                <div style={styles.completedStatus}>
+                  ✓ Process Completed
+                </div>
+              )}
+            </div>
+          )}
+        </section>
+
+        {/* REPORT PAGE - SEPARATE SECTION AT BOTTOM */}
+
+        <section style={styles.reportCard}>
+          <div style={styles.reportIcon}>
+            !
+          </div>
+
+          <h2 style={styles.sectionTitle}>
+            Laporkan Halaman Ini
+          </h2>
+
+          <p style={styles.sectionDescription}>
+            Jika menemukan halaman yang mencurigakan atau
+            permintaan informasi yang tidak terverifikasi,
+            gunakan fitur pelaporan ini.
           </p>
 
           <button
             type="button"
-            onClick={handleUploadInteraction}
-            disabled={uploading || uploadInteracted}
-            style={
-              uploading || uploadInteracted
-                ? disabledButtonStyle
-                : buttonStyle
-            }
-          >
-            {uploading
-              ? 'Processing...'
-              : uploadInteracted
-                ? 'Interaction Recorded'
-                : 'Review Document Request'}
-          </button>
-        </section>
-
-        <section style={styles.reportCard}>
-          <div>
-            <h2 style={styles.sectionTitle}>
-              Report Suspicious Email
-            </h2>
-
-            <p style={styles.sectionDescription}>
-              Verify unexpected email requests before sharing
-              company or personal information.
-            </p>
-          </div>
-
-          <button
-            type="button"
-            onClick={handleReportEmail}
+            onClick={handleReportPage}
             disabled={reporting || reported}
-            style={{
-              ...(
-                reporting || reported
-                  ? disabledButtonStyle
-                  : buttonStyle
-              ),
-              background: reported ? '#15803d' : '#b91c1c',
-            }}
+            style={
+              reported || reporting
+                ? styles.disabledReportButton
+                : styles.reportButton
+            }
           >
             {reporting
               ? 'Processing...'
               : reported
                 ? 'Report Recorded'
-                : 'Report Email'}
+                : 'Laporkan Halaman Ini'}
           </button>
         </section>
+
+        {/* FEEDBACK */}
 
         {message && (
           <div
             role="status"
             aria-live="polite"
-            style={styles.feedback}
+            style={{
+              ...styles.feedback,
+              ...(messageType === 'success'
+                ? styles.feedbackSuccess
+                : {}),
+              ...(messageType === 'error'
+                ? styles.feedbackError
+                : {}),
+            }}
           >
             {message}
           </div>
         )}
 
+        {/* FOOTER */}
+
         <footer style={styles.footer}>
-          <strong>PGAS Telecommunications International</strong>
-
-          <p>
-            Internal Information Security Program
-          </p>
-
-          <p>
-            For this exercise, use sample information only.
-            No personal information or documents are collected.
-          </p>
+          <strong>
+            PGAS Telecommunications International Pte. Ltd.
+          </strong>
         </footer>
       </main>
     </div>
   )
 }
+
+// --------------------------------------------------
+// Styles
+// --------------------------------------------------
 
 const styles = {
   page: {
@@ -570,7 +715,7 @@ const styles = {
     color: '#dbeafe',
   },
 
-  headerRight: {
+  headerBadge: {
     fontSize: '10px',
     letterSpacing: '1px',
     color: '#dbeafe',
@@ -599,14 +744,14 @@ const styles = {
     letterSpacing: '1px',
   },
 
-  title: {
+  pageTitle: {
     fontSize: '27px',
     color: '#17365d',
     margin: '10px 0',
     lineHeight: 1.3,
   },
 
-  introText: {
+  introDescription: {
     fontSize: '14px',
     lineHeight: 1.7,
     color: '#6b7280',
@@ -652,7 +797,8 @@ const styles = {
 
   formGrid: {
     display: 'grid',
-    gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 260px), 1fr))',
+    gridTemplateColumns:
+      'repeat(auto-fit, minmax(min(100%, 260px), 1fr))',
     gap: '19px',
     marginBottom: '23px',
   },
@@ -663,6 +809,19 @@ const styles = {
     fontSize: '13px',
     fontWeight: '600',
     color: '#374151',
+  },
+
+  input: {
+    width: '100%',
+    boxSizing: 'border-box',
+    minHeight: '46px',
+    padding: '11px 13px',
+    border: '1px solid #d1d5db',
+    borderRadius: '7px',
+    background: '#fff',
+    color: '#1f2937',
+    fontSize: '14px',
+    outlineColor: '#1d4ed8',
   },
 
   privacyNotice: {
@@ -676,12 +835,112 @@ const styles = {
     lineHeight: 1.7,
   },
 
+  primaryButton: {
+    width: '100%',
+    minHeight: '46px',
+    padding: '12px 18px',
+    border: 'none',
+    borderRadius: '7px',
+    background: '#17365d',
+    color: '#fff',
+    fontSize: '14px',
+    fontWeight: '600',
+    cursor: 'pointer',
+  },
+
+  disabledButton: {
+    width: '100%',
+    minHeight: '46px',
+    padding: '12px 18px',
+    border: 'none',
+    borderRadius: '7px',
+    background: '#9ca3af',
+    color: '#fff',
+    fontSize: '14px',
+    fontWeight: '600',
+    cursor: 'not-allowed',
+  },
+
+  progressContainer: {
+    marginTop: '22px',
+  },
+
+  progressHeader: {
+    display: 'flex',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    marginBottom: '10px',
+    fontSize: '13px',
+    color: '#374151',
+  },
+
+  progressTrack: {
+    width: '100%',
+    height: '10px',
+    background: '#e5e7eb',
+    borderRadius: '10px',
+    overflow: 'hidden',
+  },
+
+  progressFill: {
+    height: '100%',
+    background: '#15803d',
+    borderRadius: '10px',
+    transition: 'width 40ms linear',
+  },
+
+  completedStatus: {
+    marginTop: '12px',
+    color: '#15803d',
+    fontWeight: '600',
+    fontSize: '13px',
+  },
+
   reportCard: {
     background: '#fff',
     border: '1px solid #e5e7eb',
     borderRadius: '10px',
-    padding: '25px',
-    marginBottom: '18px',
+    padding: '26px',
+    marginTop: '25px',
+  },
+
+  reportIcon: {
+    width: '35px',
+    height: '35px',
+    display: 'flex',
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderRadius: '50%',
+    background: '#fee2e2',
+    color: '#b91c1c',
+    fontWeight: '700',
+    marginBottom: '15px',
+  },
+
+  reportButton: {
+    width: '100%',
+    minHeight: '46px',
+    padding: '12px 18px',
+    border: 'none',
+    borderRadius: '7px',
+    background: '#b91c1c',
+    color: '#fff',
+    fontSize: '14px',
+    fontWeight: '600',
+    cursor: 'pointer',
+  },
+
+  disabledReportButton: {
+    width: '100%',
+    minHeight: '46px',
+    padding: '12px 18px',
+    border: 'none',
+    borderRadius: '7px',
+    background: '#9ca3af',
+    color: '#fff',
+    fontSize: '14px',
+    fontWeight: '600',
+    cursor: 'not-allowed',
   },
 
   feedback: {
@@ -694,11 +953,22 @@ const styles = {
     lineHeight: 1.6,
   },
 
+  feedbackSuccess: {
+    background: '#f0fdf4',
+    color: '#166534',
+    border: '1px solid #bbf7d0',
+  },
+
+  feedbackError: {
+    background: '#fef2f2',
+    color: '#991b1b',
+    border: '1px solid #fecaca',
+  },
+
   footer: {
-    padding: '25px 10px',
+    padding: '30px 10px',
     textAlign: 'center',
     fontSize: '12px',
-    lineHeight: 1.8,
     color: '#6b7280',
   },
 
@@ -724,7 +994,7 @@ const styles = {
     border: '3px solid #dbeafe',
     borderTop: '3px solid #17365d',
     borderRadius: '50%',
-    animation: 'securetrack-spin 1s linear infinite',
+    animation: 'spin 1s linear infinite',
   },
 
   errorCard: {
